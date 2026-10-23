@@ -1,0 +1,37 @@
+from app.strategies.base import Signal, Strategy
+
+
+class DriftShort(Strategy):
+    """Short at the open of the session's second bar and hold to FORCE_EXIT_BY.
+
+    Meant to run with the in-play screener ranking by intraday drift (rank_by="drift"): some stocks
+    make their gains overnight and keep drifting lower during market hours, and the ones that did so
+    most over recent sessions tend to keep doing it. The screener picks which stocks; this only
+    times the entry and sets the protective stop.
+    """
+
+    key = "drift_short"
+    version = "3"
+    defaults = {
+        # entry "limit": sell limit at the first bar's close, valid for the next bar only (no chase);
+        # "market": sell at the next bar's open.
+        "entry": "limit",
+        # stop "pct": stop_pct above the first bar's close.
+        # stop "structure": just above the first bar's high (+structure_buffer_pct), but at least
+        # min_stop_pct above its close, so a tiny opening candle doesn't give a stop inside the noise.
+        "stop": "pct",
+        "stop_pct": 2.0,
+        "structure_buffer_pct": 0.1,
+        "min_stop_pct": 1.0,
+    }
+
+    def on_bar(self, bar, state):
+        if bar.bar_index != 0:
+            return None
+        p = self.params
+        if p["stop"] == "structure":
+            stop = max(bar.high * (1 + p["structure_buffer_pct"] / 100), bar.close * (1 + p["min_stop_pct"] / 100))
+        else:
+            stop = bar.close * (1 + p["stop_pct"] / 100)
+        limit = bar.close if p["entry"] == "limit" else None
+        return Signal("short", stop, None, 0.0, {"drift_pct": getattr(bar, "drift_pct", None)}, limit_price=limit)

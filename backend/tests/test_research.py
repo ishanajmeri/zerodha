@@ -1,0 +1,380 @@
+from datetime import date, time
+
+import pandas as pd
+import pytest
+
+from app.research.backtest import RiskConfig, run_backtest
+from app.research.costs import CostModel
+from app.research.indicators import add_features
+from app.research.walkforward import walk_forward
+from app.strategies import STRATEGIES, build_strategy
+from app.strategies.base import Signal, Strategy
+from tests.bars import make_bars, random_walk
+
+NO_SLIP = CostModel(slippage_bps=0)
+RISK = RiskConfig(capital=20_000, risk_per_trade=50, max_trades_per_day=5, max_open_positions=2,
+                  max_daily_loss=200, allow_shorts=True)
+
+
+class Scripted(Strategy):
+    """Emits fixed signals at given bar indices, for exercising the engine."""
+
+    key = "scripted"
+    version = "test"
+    defaults = {"signals": {}}
+
+    def on_bar(self, bar, state):
+        return self.params["signals"].get((bar.symbol, bar.bar_index))
+
+
+def flat(n, price=100.0):
+    return [(price, price + 0.2, price - 0.2, price)] * n
+
+
+# --- costs -------------------------------------------------------------------
+
+def test_brokerage_is_capped_at_20_rupees():
+    c = CostModel()
+    big = c.order_charges("buy", 1000, 1000)  # ₹10L turnover -> 0.03% = ₹300, capped at ₹20
+    assert big < 20 * 1.18 + 1_000_000 * (0.0000307 * 1.18 + 0.000001 * 1.18 + 0.00003) + 0.01
+
+
+def test_stt_only_on_sell_and_stamp_only_on_buy():
+    c = CostModel()
+    buy, sell = c.order_charges("buy", 100, 100), c.order_charges("sell", 100, 100)
+    turnover = 10_000
+    assert sell - buy == pytest.approx(turnover * 0.00025 - turnover * 0.00003)
+
+
+# --- indicators --------------------------------------------------------------
+
+def test_features_are_causal():
+    bars = random_walk("X", date(2026, 9, 1), date(2026, 9, 10), seed=1)
+    full = add_features(bars)
+    cut = 200
+    partial = add_features(bars.iloc[:cut])
+    cols = ["ema_fast", "ema_slow", "rsi", "atr", "vwap", "volume_avg", "or_high", "or_low"]
+    pd.testing.assert_frame_equal(full[cols].iloc[:cut].reset_index(drop=True), partial[cols].reset_index(drop=True))
+
+
+def test_opening_range_hidden_until_complete():
+    rows = [(100, 101, 99, 100), (100, 102, 99.5, 101), (101, 101.5, 98, 99), (99, 105, 99, 104)]
+    f = add_features(make_bars("X", rows), opening_range_bars=3)
+    assert f["or_high"].iloc[:3].isna().all()
+    assert (f["or_high"].iloc[3], f["or_low"].iloc[3]) == (102, 98)
+
+
+def test_vwap_resets_each_session():
+    a = make_bars("X", [(100, 100, 100, 100, 10)] * 2, date(2026, 10, 5))
+    b = make_bars("X", [(200, 200, 200, 200, 10)] * 2, date(2026, 10, 6))
+    f = add_features(pd.concat([a, b], ignore_index=True))
+    assert list(f["vwap"]) == [100, 100, 200, 200]
+
+
+# --- engine ------------------------------------------------------------------
+
+def test_signal_fills_next_open_and_hits_target():
+    rows = flat(3) + [(100, 100.5, 99.8, 100.4), (101, 103, 100.9, 102.5)] + flat(10, 102)
+    sig = Signal("long", stop=99.0, target_r=2.0)
+    res = run_backtest(make_bars("X", rows), Scripted(signals={("X", 2): sig}), RISK, NO_SLIP)
+    (t,) = res.trades
+    assert t.entry_price == 100.0  # bar 3's open, not bar 2's close
+    assert t.qty == 50  # ₹50 risk / ₹1 stop distance
+    assert t.target == 102.0
+    assert t.exit_reason == "target" and t.exit_price == 102.0
+    assert t.net_pnl == pytest.approx(100 - t.fees)
+
+
+def test_stop_wins_when_bar_touches_both():
+    rows = flat(3) + [(100, 103, 98, 100)] + flat(5)
+    res = run_backtest(make_bars("X", rows), Scripted(signals={("X", 2): Signal("long", 99.0, 2.0)}), RISK, NO_SLIP)
+    (t,) = res.trades
+    assert t.exit_reason == "stop" and t.exit_price == 99.0
+
+
+def test_gap_through_stop_fills_at_open():
+    rows = flat(4) + [(97, 97.5, 96.5, 97)] + flat(5, 97)
+    res = run_backtest(make_bars("X", rows), Scripted(signals={("X", 2): Signal("long", 99.0, 2.0)}), RISK, NO_SLIP)
+    assert res.trades[0].exit_price == 97
+
+
+def test_short_trade_pnl_sign():
+    rows = flat(3) + [(100, 100.1, 97.5, 98)] + flat(5, 98)
+    res = run_backtest(make_bars("X", rows), Scripted(signals={("X", 2): Signal("short", 101.0, 2.0)}), RISK, NO_SLIP)
+    (t,) = res.trades
+    assert t.exit_reason == "target" and t.qty == 50 and t.gross_pnl == pytest.approx(100)  # ₹2 move x 50
+
+
+def test_shorts_blocked_unless_allowed():
+    rows = flat(10)
+    risk = RiskConfig(allow_shorts=False)
+    res = run_backtest(make_bars("X", rows), Scripted(signals={("X", 2): Signal("short", 101.0, 2.0)}), risk, NO_SLIP)
+    assert res.trades == [] and res.skipped["shorts_disabled"] == 1
+
+
+def test_time_exit_and_entry_cutoff():
+    rows = flat(75)
+    # bar 70 = 15:05 signal -> fill 15:10 is after the 14:45 cutoff; bar 60 = 14:15 -> fill 14:20 ok
+    sigs = {("X", 60): Signal("long", 95.0, 10.0), ("X", 70): Signal("long", 95.0, 10.0)}
+    res = run_backtest(make_bars("X", rows), Scripted(signals=sigs), RISK, NO_SLIP)
+    (t,) = res.trades
+    assert t.exit_reason == "time_exit" and t.exit_time.time() == time(14, 50)
+    assert res.skipped["after_entry_cutoff"] == 1
+
+
+def test_size_capped_by_capital():
+    rows = flat(10, 1000.0)
+    res = run_backtest(make_bars("X", rows), Scripted(signals={("X", 2): Signal("long", 999.9, 2.0)}), RISK, NO_SLIP)
+    assert res.trades[0].qty == 20  # ₹20,000 / ₹1000, not ₹50 / ₹0.1 = 500
+
+
+def test_daily_loss_limit_blocks_new_entries():
+    # Each trade loses ₹50 + fees; after 4 losers realized loss > ₹200, the 5th is blocked.
+    rows = []
+    for _ in range(6):
+        rows += flat(2) + [(100, 100.1, 98.9, 99)] + flat(2)
+    sigs = {("X", i * 5 + 1): Signal("long", 99.0, 5.0) for i in range(6)}
+    res = run_backtest(make_bars("X", rows), Scripted(signals=sigs), RISK, NO_SLIP)
+    assert len(res.trades) == 4
+    assert res.skipped["daily_loss_limit"] >= 1
+
+
+def test_max_open_positions_across_symbols():
+    bars = pd.concat([make_bars(s, flat(10)) for s in ("A", "B", "C")], ignore_index=True)
+    sigs = {(s, 2): Signal("long", 95.0, 10.0) for s in ("A", "B", "C")}
+    res = run_backtest(bars, Scripted(signals=sigs), RISK, NO_SLIP)
+    assert len(res.trades) == 2 and res.skipped["max_open_positions"] == 1
+
+
+# --- strategies and walk-forward --------------------------------------------
+
+@pytest.mark.parametrize("key", sorted(STRATEGIES))
+def test_strategies_run_on_random_data(key):
+    bars = pd.concat([random_walk(s, date(2026, 8, 3), date(2026, 9, 30), seed=i) for i, s in enumerate("ABC")],
+                     ignore_index=True)
+    res = run_backtest(bars, build_strategy(key), RiskConfig(allow_shorts=True))
+    m = res.metrics
+    assert m["sessions"] > 30
+    assert m["trades"] / m["sessions"] <= 5
+    for t in res.trades:
+        assert t.exit_time.time() <= time(15, 15) and t.entry_time.time() < time(14, 45)
+        assert t.exit_time.date() == t.entry_time.date()
+
+
+def test_drift_short_enters_at_second_bar_with_stop_above():
+    res = run_backtest(make_bars("X", flat(75, 100)), build_strategy("drift_short", stop_pct=2.0), RISK, NO_SLIP)
+    (t,) = res.trades
+    assert t.side == "short" and t.entry_time.time() == time(9, 20) and t.stop == pytest.approx(102.0)
+    assert t.exit_reason == "time_exit" and t.exit_time.time() == time(14, 50)
+
+
+def test_unknown_parameter_rejected():
+    with pytest.raises(ValueError):
+        build_strategy("drift_short", nope=1)
+
+
+def test_walk_forward_only_counts_test_sessions():
+    bars = random_walk("A", date(2026, 6, 1), date(2026, 9, 30), seed=7)
+    wf = walk_forward(bars, "drift_short", {"stop_pct": [1.0, 2.0]}, train_sessions=20, test_sessions=10,
+                      risk=RiskConfig(allow_shorts=True), min_trades=1)
+    assert len(wf.folds) >= 5
+    test_days = {d for f in wf.folds for d in pd.date_range(f.test[0], f.test[1]).date}
+    assert all(t.session_date in test_days for t in wf.oos_trades)
+    assert wf.oos_metrics["sessions"] == 10 * len(wf.folds)
+
+
+# --- session context and in-play selection ------------------------------------
+
+def test_session_context_is_causal():
+    bars = random_walk("X", date(2026, 8, 3), date(2026, 9, 10), seed=3)
+    full = add_features(bars)
+    cut = 1500
+    partial = add_features(bars.iloc[:cut])
+    cols = ["prev_close", "prev_high", "prev_low", "gap_pct", "range_pct", "day_high", "day_low", "rvol", "drift_pct"]
+    pd.testing.assert_frame_equal(full[cols].iloc[:cut].reset_index(drop=True), partial[cols].reset_index(drop=True))
+
+
+def test_gap_and_prev_day_levels():
+    d1, d2 = date(2026, 10, 5), date(2026, 10, 6)
+    bars = pd.concat([make_bars("X", flat(75, 100.0), d1), make_bars("X", flat(75, 103.0), d2)], ignore_index=True)
+    f = add_features(bars)
+    day2 = f[f["session_date"] == d2].iloc[0]
+    assert day2["prev_close"] == 100.0 and day2["prev_high"] == pytest.approx(100.2)
+    assert day2["gap_pct"] == pytest.approx(3.0)
+
+
+def _two_symbols_day(vol_x, vol_y, days=8):
+    from app.market.calendar import trading_days
+
+    frames = []
+    for i, d in enumerate(trading_days(date(2026, 9, 21), date(2026, 10, 5))[:days]):
+        last = i == days - 1
+        for sym, vol in (("X", vol_x), ("Y", vol_y)):
+            rows = [(100, 100.2, 99.8, 100, vol if last else 1000)] * 75
+            frames.append(make_bars(sym, rows, d))
+    return pd.concat(frames, ignore_index=True)
+
+
+def test_in_play_picks_highest_relative_volume():
+    from app.research.universe import InPlayFilter, select_in_play
+
+    frame = pd.concat([add_features(g) for _, g in _two_symbols_day(5000, 1200).groupby("symbol")])
+    sel = select_in_play(frame, InPlayFilter(top_n=1, min_rvol=1.5))
+    last = max(sel)
+    assert sel[last] == ["X"]
+    # Nothing qualifies when no stock trades unusual volume.
+    assert select_in_play(frame, InPlayFilter(top_n=1, min_rvol=10)) == {}
+
+
+def test_backtest_trades_only_selected_symbols_after_selection_bar():
+    from app.research.universe import InPlayFilter
+
+    bars = _two_symbols_day(5000, 1200)
+    last = max(bars["session_date"])
+    sigs = {("X", 0): Signal("long", 95.0, 10.0), ("Y", 2): Signal("long", 95.0, 10.0),
+            ("X", 2): Signal("long", 95.0, 10.0)}
+
+    class OnLastDay(Scripted):
+        def on_bar(self, bar, state):
+            return super().on_bar(bar, state) if bar.session_date == last else None
+
+    res = run_backtest(bars, OnLastDay(signals=sigs), RISK, NO_SLIP,
+                       in_play=InPlayFilter(top_n=1, select_bar=2, min_rvol=1.5))
+    (t,) = res.trades  # X at bar 0 is before selection; Y is not in play
+    assert t.symbol == "X" and t.entry_time.time() == time(9, 30)
+
+
+# --- strategy-managed exits ----------------------------------------------------
+
+class Trailing(Scripted):
+    defaults = {"signals": {}, "trail_to": None, "exit_after": None}
+
+    def manage(self, bar, position, state):
+        from app.strategies.base import EXIT
+
+        if self.params["exit_after"] and position.bars_held >= self.params["exit_after"]:
+            return EXIT
+        return self.params["trail_to"]
+
+
+def test_manage_can_only_tighten_stop():
+    rows = [(100, 100.2, 99.8, 100)] * 3 + [(100, 100.2, 97.9, 99)] + flat(70, 99)
+    sig = {("X", 0): Signal("long", 98.0, None)}
+    res = run_backtest(make_bars("X", rows), Trailing(signals=sig, trail_to=99.0), RISK, NO_SLIP)
+    (t,) = res.trades
+    assert t.exit_reason == "stop" and t.exit_price == 99.0  # trailed from 98 to 99
+    res = run_backtest(make_bars("X", rows), Trailing(signals=sig, trail_to=90.0), RISK, NO_SLIP)
+    (t,) = res.trades
+    assert t.exit_reason == "stop" and t.exit_price == 98.0  # a looser stop is ignored
+
+
+def test_manage_exit_closes_at_next_open():
+    rows = flat(10, 100) + [(101, 101.2, 100.8, 101)] * 64
+    sig = {("X", 0): Signal("long", 95.0, None)}
+    res = run_backtest(make_bars("X", rows), Trailing(signals=sig, exit_after=2), RISK, NO_SLIP)
+    (t,) = res.trades
+    assert t.exit_reason == "strategy_exit" and t.exit_time.time() == time(9, 30)
+
+
+def _drifting(symbol, daily_move, days=12):
+    """Each session opens at 100 and moves `daily_move` (fraction) by 14:45."""
+    from app.market.calendar import trading_days
+
+    frames = []
+    for d in trading_days(date(2026, 9, 1), date(2026, 10, 5))[:days]:
+        rows = []
+        for i in range(75):
+            p = 100 * (1 + daily_move * min(i, 66) / 66)
+            rows.append((p, p + 0.05, p - 0.05, p))
+        frames.append(make_bars(symbol, rows, d))
+    return pd.concat(frames, ignore_index=True)
+
+
+def test_drift_pct_measures_past_market_hours_moves():
+    f = add_features(_drifting("X", -0.01))
+    last = f[f["session_date"] == f["session_date"].max()].iloc[0]
+    assert last["drift_pct"] == pytest.approx(-1.0, abs=0.05)
+    first = f[f["session_date"] == f["session_date"].min()].iloc[0]
+    assert pd.isna(first["drift_pct"])  # no history yet
+
+
+def test_drift_short_trades_the_weakest_drifter():
+    from app.research.universe import InPlayFilter
+
+    bars = pd.concat([_drifting("DOWN", -0.01), _drifting("FLAT", 0.0), _drifting("UP", 0.01)], ignore_index=True)
+    flt = InPlayFilter(top_n=1, min_rvol=0, rank_by="drift", max_drift_pct=-0.10)
+    res = run_backtest(bars, build_strategy("drift_short"), RISK, NO_SLIP, in_play=flt)
+    assert res.trades and {t.symbol for t in res.trades} == {"DOWN"}
+    assert all(t.side == "short" and t.entry_time.time() == time(9, 20) for t in res.trades)
+    assert res.metrics["net_pnl"] > 0
+
+
+def test_market_gap_filter_skips_broad_gap_up_days():
+    from app.research.universe import InPlayFilter, select_in_play
+
+    bars = pd.concat([_drifting("DOWN", -0.01), _drifting("FLAT", 0.0)], ignore_index=True)
+    frame = pd.concat([add_features(g) for _, g in bars.groupby("symbol")])
+    last = frame["session_date"].max()
+    frame.loc[frame["session_date"] == last, "gap_pct"] = 1.0  # everything opened 1% up
+    flt = InPlayFilter(top_n=1, min_rvol=0, rank_by="drift", max_drift_pct=-0.10)
+    assert last in select_in_play(frame, flt)
+    assert last not in select_in_play(frame, InPlayFilter(**{**flt.describe(), "max_market_gap_pct": 0.5}))
+
+
+def test_nifty_filter_trades_only_when_the_index_opened_down():
+    from app.research.universe import InPlayFilter
+
+    down = _drifting("DOWN", -0.01)
+    index = _drifting("NIFTY 50", 0.0)
+    days = sorted(index["session_date"].unique())
+    # The index gaps up 1% on the last day; earlier days open flat at the previous close.
+    last = index["session_date"] == days[-1]
+    index.loc[last, ["open", "high", "low", "close"]] *= 1.01
+    bars = pd.concat([down, index], ignore_index=True)
+    base = dict(top_n=1, min_rvol=0, rank_by="drift", max_drift_pct=-0.10, market_symbol="NIFTY 50")
+    res = run_backtest(bars, build_strategy("drift_short"), RISK, NO_SLIP, in_play=InPlayFilter(**base))
+    traded = {t.session_date for t in res.trades}
+    assert days[-1] in traded and all(t.symbol == "DOWN" for t in res.trades)  # the index itself is never traded
+    res = run_backtest(bars, build_strategy("drift_short"), RISK, NO_SLIP,
+                       in_play=InPlayFilter(**base, max_market_gap_pct=0.0))
+    assert days[-1] not in {t.session_date for t in res.trades}
+
+
+def test_drift_short_limit_entry_lapses_if_price_never_reaches_it():
+    rows = [(100, 100.2, 99.8, 100)] + [(99.5, 99.9, 99.0, 99.5)] + flat(73, 99.5)
+    res = run_backtest(make_bars("X", rows), build_strategy("drift_short"), RISK, NO_SLIP)
+    assert res.trades == [] and res.skipped["limit_not_filled"] == 1
+    res = run_backtest(make_bars("X", rows), build_strategy("drift_short", entry="market"), RISK, NO_SLIP)
+    (t,) = res.trades
+    assert t.entry_price == 99.5
+
+
+def test_drift_short_limit_fills_at_limit_without_slippage():
+    rows = [(100, 100.2, 99.8, 100)] + [(99.9, 100.4, 99.8, 100.1)] + flat(73, 100)
+    res = run_backtest(make_bars("X", rows), build_strategy("drift_short"), RISK, CostModel(slippage_bps=10))
+    (t,) = res.trades
+    assert t.entry_price == 100.0 and t.slippage > 0  # entry at the limit; only the exit pays slippage
+    assert t.slippage == pytest.approx(t.exit_price * 0.001 / 1.001 * t.qty, rel=1e-2)
+
+
+def test_liquidity_filter_drops_thin_stocks():
+    from app.research.universe import InPlayFilter, select_in_play
+
+    thin = _drifting("THIN", -0.01)
+    thin["volume"] = 10  # ~₹0 crore a day
+    bars = pd.concat([thin, _drifting("LIQUID", -0.005)], ignore_index=True)
+    bars.loc[bars["symbol"] == "LIQUID", "volume"] = 2_000_000  # ~₹150 crore a day at ₹100
+    frame = pd.concat([add_features(g) for _, g in bars.groupby("symbol")])
+    flt = InPlayFilter(top_n=1, min_rvol=0, rank_by="drift", max_drift_pct=-0.10)
+    last = frame["session_date"].max()
+    assert select_in_play(frame, flt)[last] == ["THIN"]  # weakest drift wins without the filter
+    assert select_in_play(frame, InPlayFilter(**{**flt.describe(), "min_turnover_cr": 30}))[last] == ["LIQUID"]
+
+
+def test_drift_short_structure_stop_sits_above_the_first_candle():
+    wide = [(100, 101.5, 99.8, 100)] + flat(74, 100)  # 9:15 candle high 101.5 -> stop 101.5 * 1.001
+    (t,) = run_backtest(make_bars("X", wide), build_strategy("drift_short", stop="structure"), RISK, NO_SLIP).trades
+    assert t.stop == pytest.approx(101.5 * 1.001)
+    tiny = [(100, 100.1, 99.9, 100)] + flat(74, 100)  # high only 0.1% above close -> 1% minimum applies
+    (t,) = run_backtest(make_bars("X", tiny), build_strategy("drift_short", stop="structure"), RISK, NO_SLIP).trades
+    assert t.stop == pytest.approx(101.0)

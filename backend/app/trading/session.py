@@ -1,0 +1,407 @@
+"""Paper-trading session: turns completed bars into signals and ticks into fills.
+
+Same rules as the backtester (shared RiskConfig, sizing, costs), but driven by a
+live tick stream:
+- strategies run on completed bars of the trading timeframe;
+- an approved signal is entered on the next tick for that symbol (market, with slippage);
+- stops are checked on every tick and exit at market; targets exit at the target price;
+- a dashboard warning is raised at EXIT_WARNING_AT if anything is still open;
+- everything open is closed at FORCE_EXIT_BY;
+- new entries are blocked while market data is stale;
+- with an InPlayFilter, only the day's selected stocks may signal, from the selection bar on
+  (signals on the selection bar wait until every symbol's bar is in and the selection is made);
+- Strategy.manage can tighten the stop or exit an open position on each completed bar.
+"""
+
+import logging
+import uuid
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+
+import pandas as pd
+
+from app.market.calendar import IST, SESSION_OPEN
+from app.research.costs import CostModel
+from app.research.indicators import add_features
+from app.research.universe import InPlayFilter, candidates
+from app.strategies.base import EXIT, PositionView, Strategy
+from app.trading.candles import Bar
+from app.trading.execution import OrderManager, OrderRequest
+from app.trading.risk import RiskConfig, entry_block_reason, position_size
+
+log = logging.getLogger(__name__)
+
+HISTORY_BARS = 2000  # ~26 sessions of 5m bars: enough for every indicator (incl. 20-session drift) to settle
+
+
+@dataclass
+class Instrument:
+    symbol: str
+    instrument_id: int
+    short_eligible: bool = False
+
+
+@dataclass
+class OpenPosition:
+    position_id: uuid.UUID | None
+    signal_id: uuid.UUID | None
+    symbol: str
+    instrument_id: int
+    side: str
+    qty: int
+    entry_price: float
+    entry_time: datetime
+    stop: float
+    target: float | None
+    initial_risk: float
+    entry_fees: float
+    slippage: float
+    session_date: date
+    bars_held: int = 0
+
+    def unrealized(self, price: float) -> float:
+        return (price - self.entry_price) * self.qty if self.side == "long" else (self.entry_price - price) * self.qty
+
+
+@dataclass
+class PendingEntry:
+    signal_id: uuid.UUID
+    symbol: str
+    side: str
+    stop: float
+    target_r: float | None
+    session_date: date
+    expires_at: datetime
+    reason: dict = field(default_factory=dict)
+    limit: float | None = None
+
+    def limit_reached(self, price: float) -> bool:
+        return self.limit is None or (price <= self.limit if self.side == "long" else price >= self.limit)
+
+
+class PaperSession:
+    def __init__(
+        self,
+        strategy: Strategy,
+        instruments: dict[str, Instrument],
+        risk: RiskConfig,
+        orders: OrderManager,
+        store,
+        timeframe: str = "5m",
+        costs: CostModel | None = None,
+        history: pd.DataFrame | None = None,
+        allow_shorts: bool = False,
+        in_play: InPlayFilter | None = None,
+    ):
+        self.strategy = strategy
+        self.instruments = instruments
+        self.risk = risk
+        self.orders = orders
+        self.store = store
+        self.timeframe = timeframe
+        self.minutes = int(timeframe.rstrip("m"))
+        self.costs = costs or CostModel()
+        self.allow_shorts = allow_shorts
+        self.in_play = in_play
+        self.selection: dict[date, set[str]] = {}
+        self.awaiting_selection: list[tuple] = []
+        self.history: dict[str, list[dict]] = {s: [] for s in instruments}
+        if history is not None and not history.empty:
+            for sym, g in history.sort_values("ts").groupby("symbol"):
+                if sym in self.history:
+                    cols = ["ts", "session_date", "open", "high", "low", "close", "volume"]
+                    self.history[sym] = g[cols].to_dict("records")[-HISTORY_BARS:]
+        self.session_state: dict[tuple[str, date], dict] = {}
+        self.open: dict[str, OpenPosition] = {}
+        self.pending: dict[str, PendingEntry] = {}
+        self.day_trades: Counter = Counter()
+        self.day_net: Counter = Counter()
+        self.last_price: dict[str, float] = {}
+        self.last_tick_at: dict[str, datetime] = {}
+        self.data_ok = True
+        self._loss_limit_logged: set[date] = set()
+        self._exit_warned: set[date] = set()
+
+    # --- recovery -----------------------------------------------------------
+    def restore(self, state: dict, today: date) -> None:
+        for row in state["positions"]:
+            sym = row["symbol"]
+            if sym not in self.instruments:
+                log.warning("Recovered position in %s is outside the configured universe; still managing it", sym)
+                self.instruments[sym] = Instrument(sym, row["instrument_id"])
+                self.history.setdefault(sym, [])
+            meta = row["metadata"] or {}
+            self.open[sym] = OpenPosition(
+                position_id=row["id"], signal_id=row["signal_id"], symbol=sym, instrument_id=row["instrument_id"],
+                side=row["side"], qty=row["quantity"], entry_price=float(row["average_entry_price"]),
+                entry_time=row["opened_at"], stop=float(row["stop_price"]),
+                target=float(row["target_price"]) if row["target_price"] is not None else None,
+                initial_risk=float(row["initial_risk"] or 0), entry_fees=float(meta.get("entry_fees", 0)),
+                slippage=float(meta.get("entry_slippage", 0)), session_date=row["session_date"],
+            )
+            self.store.adopt_position(row["id"])
+        self.day_trades[today] = state["closed_trades"] + sum(1 for p in self.open.values() if p.session_date == today)
+        self.day_net[today] = state["net"]
+
+    def prime_session(self, day: date) -> None:
+        """After a mid-day restart, replay today's completed bars through the strategy so its
+        per-session state (e.g. 'already traded the breakout') is rebuilt. Signals are discarded."""
+        for sym, rows in self.history.items():
+            if not rows or rows[-1]["session_date"] != day:
+                continue
+            frame = add_features(pd.DataFrame(rows).assign(symbol=sym), **self.strategy.feature_params())
+            state = self.session_state.setdefault((sym, day), {})
+            for row in frame[frame["session_date"] == day].itertuples(index=False):
+                self.strategy.on_bar(row, state)
+
+    # --- market data ----------------------------------------------------------
+    def on_tick(self, symbol: str, price: float, ts: datetime) -> None:
+        if symbol not in self.instruments or price <= 0:
+            return
+        self.last_price[symbol] = price
+        self.last_tick_at[symbol] = ts
+        pos = self.open.get(symbol)
+        if pos is not None and pos.session_date != ts.date():
+            self._exit(pos, price, ts, "stale_session", "market")
+            pos = None
+        if symbol in self.pending and self.pending[symbol].limit_reached(price):
+            self._try_fill(self.pending.pop(symbol), price, ts)
+            pos = self.open.get(symbol)
+        if pos is not None:
+            self._manage(pos, price, ts)
+
+    def on_bar(self, bar: Bar) -> None:
+        if bar.symbol not in self.instruments:
+            return
+        session_date = bar.ts.date()
+        rows = self.history[bar.symbol]
+        rows.append({"ts": bar.ts, "session_date": session_date, "open": bar.open, "high": bar.high,
+                     "low": bar.low, "close": bar.close, "volume": bar.volume})
+        del rows[:-HISTORY_BARS]
+        frame = add_features(pd.DataFrame(rows).assign(symbol=bar.symbol), **self.strategy.feature_params())
+        row = next(frame.tail(1).itertuples(index=False))
+        state = self.session_state.setdefault((bar.symbol, session_date), {})
+        pos = self.open.get(bar.symbol)
+        if pos is not None:
+            self._strategy_manage(pos, row, state, bar.ts + timedelta(minutes=self.minutes))
+        sig = self.strategy.on_bar(row, state)
+        if sig is None:
+            return
+        if self.in_play is not None:
+            if row.bar_index < self.in_play.select_bar - 1:
+                return  # before the selection is known
+            if session_date not in self.selection:
+                self.awaiting_selection.append((bar, sig))
+                return
+            if bar.symbol not in self.selection[session_date]:
+                return
+        self._consider(bar, sig)
+
+    def _consider(self, bar: Bar, sig) -> None:
+        session_date = bar.ts.date()
+        bar_end = bar.ts + timedelta(minutes=self.minutes)
+        inst = self.instruments[bar.symbol]
+        reject = None
+        if bar.symbol in self.open:
+            reject = "already_in_position"
+        elif bar.symbol in self.pending:
+            reject = "entry_already_pending"
+        elif self.in_play is not None and bar.symbol == self.in_play.market_symbol:
+            return
+        elif sig.side == "short" and not (self.allow_shorts and inst.short_eligible):
+            reject = "short_not_permitted"
+        elif not self.data_ok:
+            reject = "stale_market_data"
+        else:
+            reject = entry_block_reason(self.risk, bar_end.time(), self.day_trades[session_date],
+                                        self.day_net[session_date], len(self.open))
+        signal_id = self.store.insert_signal(
+            inst.instrument_id, self.strategy.describe(), session_date, sig.side, self.timeframe, bar.close,
+            sig.stop, sig.score, {**sig.reason, "target_r": sig.target_r}, bar_end,
+            "rejected" if reject else "approved", reject,
+        )
+        if reject:
+            self._note_block(session_date, reject, bar.symbol, bar_end)
+            return
+        self.pending[bar.symbol] = PendingEntry(signal_id, bar.symbol, sig.side, sig.stop, sig.target_r,
+                                                session_date, bar_end + timedelta(minutes=self.minutes), sig.reason,
+                                                sig.limit_price)
+
+    def on_clock(self, now: datetime) -> None:
+        if self.in_play is not None:
+            self._maybe_select(now)
+        for sym, p in list(self.pending.items()):
+            if now >= p.expires_at or now.date() != p.session_date:
+                del self.pending[sym]
+                self.store.set_signal_status(p.signal_id, "expired",
+                                             "limit_not_filled" if p.limit is not None else "no_tick_before_expiry")
+        if self.open and self.risk.exit_warning_at <= now.time() < self.risk.force_exit_by:
+            self._warn_open_positions(now)
+        if now.time() >= self.risk.force_exit_by:
+            for pos in list(self.open.values()):
+                price = self.last_price.get(pos.symbol)
+                if price is not None:
+                    self._exit(pos, price, now, "time_exit", "market")
+
+    def _warn_open_positions(self, now: datetime) -> None:
+        day = now.date()
+        if day in self._exit_warned:
+            return
+        self._exit_warned.add(day)
+        symbols = sorted(self.open)
+        unrealized = {s: round(self.open[s].unrealized(self.last_price[s]), 2) for s in symbols if s in self.last_price}
+        cutoff = self.risk.force_exit_by.strftime("%H:%M")
+        self.store.risk_event(day, "warning", "open_before_force_exit",
+                              f"{len(symbols)} position(s) still open, force exit at {cutoff}: {', '.join(symbols)}",
+                              {"symbols": symbols, "unrealized": unrealized, "force_exit_by": cutoff}, now)
+
+    def _maybe_select(self, now: datetime) -> None:
+        day = now.date()
+        open_ = datetime.combine(day, SESSION_OPEN, IST)
+        if day in self.selection or now < open_ + timedelta(minutes=self.minutes * self.in_play.select_bar):
+            return
+        rows = []
+        for sym, hist in self.history.items():
+            if not hist or hist[-1]["session_date"] != day:
+                continue
+            frame = add_features(pd.DataFrame(hist).assign(symbol=sym), **self.strategy.feature_params())
+            today = frame[(frame["session_date"] == day) & (frame["bar_index"] == self.in_play.select_bar - 1)]
+            rows.append(today)
+        picked: list[str] = []
+        if rows:
+            cand = pd.concat(rows, ignore_index=True)
+            cand["score"] = candidates(cand, self.in_play)
+            picked = list(cand.dropna(subset=["score"]).nlargest(self.in_play.top_n, "score")["symbol"])
+        self.selection[day] = set(picked)
+        self.store.risk_event(day, "info", "in_play_selection",
+                              f"Stocks in play today: {', '.join(picked) or 'none qualified'}",
+                              {"symbols": picked, "filter": self.in_play.describe()}, now)
+        waiting, self.awaiting_selection = self.awaiting_selection, []
+        for bar, sig in waiting:
+            if bar.ts.date() == day and bar.symbol in self.selection[day]:
+                self._consider(bar, sig)
+
+    def _strategy_manage(self, pos: OpenPosition, row, state: dict, now: datetime) -> None:
+        pos.bars_held += 1
+        risk_ps = pos.initial_risk / pos.qty if pos.qty else 0.0
+        action = self.strategy.manage(row, PositionView(pos.side, pos.entry_price, pos.stop, risk_ps, pos.bars_held),
+                                      state)
+        if action == EXIT:
+            price = self.last_price.get(pos.symbol, row.close)
+            self._exit(pos, price, now, "strategy_exit", "market")
+        elif action is not None:
+            tighter = max(pos.stop, action) if pos.side == "long" else min(pos.stop, action)
+            if tighter != pos.stop:
+                pos.stop = tighter
+                if pos.position_id is not None:
+                    self.store.update_stop(pos.position_id, tighter)
+
+    def set_data_ok(self, ok: bool, now: datetime, detail: dict) -> None:
+        if ok != self.data_ok:
+            self.store.risk_event(now.date(), "info" if ok else "critical", "market_data",
+                                  "Market data recovered" if ok else "Market data stale; new entries blocked",
+                                  detail, now)
+        self.data_ok = ok
+
+    # --- decisions ------------------------------------------------------------
+    def _try_fill(self, p: PendingEntry, price: float, ts: datetime) -> None:
+        reject = entry_block_reason(self.risk, ts.time(), self.day_trades[p.session_date],
+                                    self.day_net[p.session_date], len(self.open))
+        if reject is None and not self.data_ok:
+            reject = "stale_market_data"
+        long = p.side == "long"
+        # A limit entry fills at the limit, or at the tick if that is already better (opened through it).
+        limit_fill = None if p.limit is None else (min(p.limit, price) if long else max(p.limit, price))
+        expected = limit_fill if limit_fill is not None else self.costs.slipped("buy" if long else "sell", price)
+        if reject is None:
+            in_use = sum(o.entry_price * o.qty for o in self.open.values())
+            qty, risk_ps = position_size(self.risk, p.side, expected, p.stop, in_use)
+            if not qty:
+                reject = risk_ps
+        if reject:
+            self.store.set_signal_status(p.signal_id, "rejected", reject)
+            self._note_block(p.session_date, reject, p.symbol, ts)
+            return
+
+        inst = self.instruments[p.symbol]
+        fill = self.orders.submit(OrderRequest(
+            symbol=p.symbol, instrument_id=inst.instrument_id, side="buy" if long else "sell", position_side=p.side,
+            qty=qty, order_type="market" if limit_fill is None else "limit", reference_price=price,
+            limit_price=limit_fill, idempotency_key=f"{p.signal_id}:entry", purpose="entry", signal_id=p.signal_id,
+        ), ts)
+        risk_ps = fill.price - p.stop if long else p.stop - fill.price
+        target = None
+        if p.target_r and risk_ps > 0:
+            target = fill.price + p.target_r * risk_ps if long else fill.price - p.target_r * risk_ps
+        pos = OpenPosition(None, p.signal_id, p.symbol, inst.instrument_id, p.side, fill.qty, fill.price, ts, p.stop,
+                           target, max(risk_ps, 0) * fill.qty, fill.fees, fill.slippage, p.session_date)
+        pos.position_id = self.store.open_position(pos)
+        self.store.set_signal_status(p.signal_id, "executed")
+        self.open[p.symbol] = pos
+        self.day_trades[p.session_date] += 1
+        self._manage(pos, price, ts)  # the entry tick may already be through the stop
+
+    def _manage(self, pos: OpenPosition, price: float, ts: datetime) -> None:
+        if pos.symbol not in self.open:
+            return
+        long = pos.side == "long"
+        if ts.time() >= self.risk.force_exit_by:
+            return self._exit(pos, price, ts, "time_exit", "market")
+        if (price <= pos.stop) if long else (price >= pos.stop):
+            return self._exit(pos, price, ts, "stop", "market")
+        if pos.target is not None and ((price >= pos.target) if long else (price <= pos.target)):
+            return self._exit(pos, price, ts, "target", "limit")
+
+    def _exit(self, pos: OpenPosition, price: float, ts: datetime, reason: str, order_type: str) -> None:
+        long = pos.side == "long"
+        fill = self.orders.submit(OrderRequest(
+            symbol=pos.symbol, instrument_id=pos.instrument_id, side="sell" if long else "buy",
+            position_side=pos.side, qty=pos.qty, order_type=order_type, reference_price=price,
+            limit_price=pos.target if order_type == "limit" else None,
+            idempotency_key=f"{pos.position_id}:exit", purpose="exit", signal_id=pos.signal_id,
+            metadata={"reason": reason},
+        ), ts)
+        gross = (fill.price - pos.entry_price) * pos.qty if long else (pos.entry_price - fill.price) * pos.qty
+        fees = pos.entry_fees + fill.fees
+        net = gross - fees
+        self.store.close_position(pos, fill.price, ts, reason, gross, fees, pos.slippage + fill.slippage, net)
+        del self.open[pos.symbol]
+        self.day_net[pos.session_date] += net
+        day = pos.session_date
+        if self.day_net[day] <= -self.risk.max_daily_loss and day not in self._loss_limit_logged:
+            self._loss_limit_logged.add(day)
+            self.store.risk_event(day, "warning", "daily_loss_limit",
+                                  f"Daily loss limit reached ({self.day_net[day]:.2f}); no new entries today",
+                                  {"net": self.day_net[day]}, ts)
+
+    # Routine rejections (no shorting, after cutoff, duplicates) stay on the signal record only.
+    _RISK_RULES = {"daily_loss_limit", "max_trades_per_day", "max_open_positions", "stale_market_data",
+                   "size_below_one_share", "opened_through_stop"}
+
+    def _note_block(self, day: date, reason: str, symbol: str, ts: datetime) -> None:
+        if reason not in self._RISK_RULES:
+            return
+        self.store.risk_event(day, "info", reason, f"Signal for {symbol} not taken: {reason}", {"symbol": symbol}, ts)
+
+    # --- reporting ------------------------------------------------------------
+    def snapshot(self, now: datetime) -> dict:
+        today = now.date()
+        open_positions = [
+            {"symbol": p.symbol, "side": p.side, "qty": p.qty, "entry": p.entry_price, "stop": p.stop,
+             "target": p.target, "last": self.last_price.get(p.symbol),
+             "unrealized": round(p.unrealized(self.last_price[p.symbol]), 2) if p.symbol in self.last_price else None}
+            for p in self.open.values()
+        ]
+        ages = [(now - t).total_seconds() for t in self.last_tick_at.values()]
+        return {
+            "session_date": today,
+            "data_ok": self.data_ok,
+            "symbols_with_ticks": len(self.last_tick_at),
+            "max_tick_age_s": round(max(ages), 1) if ages else None,
+            "trades_today": self.day_trades[today],
+            "realized_today": round(self.day_net[today], 2),
+            "open_positions": open_positions,
+            "pending": sorted(self.pending),
+            "last_prices": {k: v for k, v in self.last_price.items()},
+        }

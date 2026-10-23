@@ -1,0 +1,92 @@
+"""Daily "stocks in play" selection.
+
+Once the first `select_bar` bars of a session have closed, rank every symbol by how
+unusual its opening is (relative volume, gap) and let only the top N trade that day.
+Shared by the backtester and the paper session so both pick the same stocks.
+"""
+
+from dataclasses import asdict, dataclass
+from datetime import date
+
+import numpy as np
+import pandas as pd
+
+
+@dataclass(frozen=True)
+class InPlayFilter:
+    top_n: int = 5
+    select_bar: int = 1  # selection is made when this many bars of the session have closed
+    min_rvol: float = 1.5
+    min_abs_gap_pct: float = 0.0
+    # Larger "gaps" in a large cap are almost always splits/bonuses/demergers in unadjusted data.
+    max_abs_gap_pct: float = 12.0
+    rank_by: str = "rvol"  # "rvol" | "gap" | "rvol_x_gap" | "drift" (most negative intraday drift first)
+    # Only stocks whose recent intraday drift is at or below this (e.g. -0.10 = falling 0.10%/day in market hours).
+    max_drift_pct: float | None = None
+    # Skip stocks that opened below this signed gap (e.g. -0.5 drops gap-downs worse than -0.5%).
+    min_signed_gap_pct: float | None = None
+    # Skip the whole day when the market opened above this gap, e.g. 0.0 = trade only when the market opened down.
+    # The market is `market_symbol` (e.g. "NIFTY 50") when given, otherwise the median gap of the candidates.
+    max_market_gap_pct: float | None = None
+    market_symbol: str | None = None
+    # Skip stocks whose average daily traded value over the last 20 sessions is below this (₹ crore).
+    min_turnover_cr: float | None = None
+
+    def describe(self) -> dict:
+        return asdict(self)
+
+
+def score_rows(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
+    gap = rows["gap_pct"].abs()
+    ok = (gap >= flt.min_abs_gap_pct) & (gap <= flt.max_abs_gap_pct)
+    if flt.min_rvol:
+        ok &= rows["rvol"] >= flt.min_rvol
+    if flt.max_drift_pct is not None:
+        ok &= rows["drift_pct"] <= flt.max_drift_pct
+    if flt.min_signed_gap_pct is not None:
+        ok &= rows["gap_pct"] >= flt.min_signed_gap_pct
+    if flt.min_turnover_cr is not None:
+        ok &= rows["turnover_cr"] >= flt.min_turnover_cr
+    if flt.rank_by == "drift":
+        score = -rows["drift_pct"]  # higher score = falls more during market hours
+    else:
+        score = {"rvol": rows["rvol"], "gap": gap, "rvol_x_gap": rows["rvol"] * gap}[flt.rank_by]
+    return score.where(ok & np.isfinite(score))
+
+
+def market_gap_ok(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
+    """Per row: does its session pass the market-gap filter? rows: one selection-bar row per symbol and session."""
+    if flt.max_market_gap_pct is None:
+        return pd.Series(True, index=rows.index)
+    if flt.market_symbol:
+        idx = rows[rows["symbol"] == flt.market_symbol].set_index("session_date")["gap_pct"]
+        gap = rows["session_date"].map(idx)  # NaN (no market data) fails the filter
+    else:
+        gap = rows.groupby("session_date")["gap_pct"].transform("median")
+    return gap <= flt.max_market_gap_pct
+
+
+def candidates(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
+    """Score for each tradable row; NaN where it can't be selected (the market index is never a candidate)."""
+    score = score_rows(rows, flt).where(market_gap_ok(rows, flt))
+    if flt.market_symbol:
+        score = score.where(rows["symbol"] != flt.market_symbol)
+    return score
+
+
+def select_in_play(frame: pd.DataFrame, flt: InPlayFilter) -> dict[date, list[str]]:
+    """frame: prepared bars for many symbols (needs bar_index, rvol, gap_pct)."""
+    rows = frame[frame["bar_index"] == flt.select_bar - 1].copy()
+    rows["score"] = candidates(rows, flt)
+    rows = rows.dropna(subset=["score"]).sort_values(["session_date", "score"], ascending=[True, False])
+    top = rows.groupby("session_date").head(flt.top_n)
+    return {d: list(g["symbol"]) for d, g in top.groupby("session_date")}
+
+
+def restrict_to_selection(frame: pd.DataFrame, selection: dict[date, list[str]]) -> pd.DataFrame:
+    """Keep only the bars of (symbol, session) pairs that were selected."""
+    if not selection:
+        return frame.iloc[0:0]
+    keys = pd.DataFrame([(d, s) for d, syms in selection.items() for s in syms], columns=["session_date", "symbol"])
+    return frame.merge(keys, on=["session_date", "symbol"], how="inner").sort_values(
+        ["ts", "symbol"], kind="stable").reset_index(drop=True)

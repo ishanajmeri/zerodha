@@ -1,0 +1,69 @@
+"""Strategy interface.
+
+A strategy sees one completed bar at a time (with causal features already attached)
+and may return a Signal. It never sizes, fills or places anything: the backtester
+or paper executor decides whether and how a signal becomes a position. Entries are
+filled at the next bar's open, so a signal can't trade on the bar that produced it.
+"""
+
+import math
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from typing import Any, ClassVar
+
+
+def is_missing(*values) -> bool:
+    return any(v is None or (isinstance(v, float) and math.isnan(v)) for v in values)
+
+
+@dataclass(frozen=True)
+class PositionView:
+    side: str
+    entry_price: float
+    stop: float
+    risk_per_share: float  # entry distance to the initial stop
+    bars_held: int
+
+
+EXIT = "exit"  # returned by Strategy.manage to close at the next opportunity
+
+
+@dataclass(frozen=True)
+class Signal:
+    side: str  # "long" | "short"
+    stop: float
+    # Reward multiple of the initial risk, resolved against the actual fill price.
+    target_r: float | None
+    score: float = 0.0
+    reason: dict[str, Any] = field(default_factory=dict)
+    # Enter with a limit order instead of at market: a short fills only if price trades at or above it,
+    # a long only at or below it, during the next bar; otherwise the signal lapses.
+    limit_price: float | None = None
+
+
+class Strategy(ABC):
+    key: ClassVar[str]
+    version: ClassVar[str]
+    defaults: ClassVar[dict[str, Any]]
+
+    def __init__(self, **params: Any):
+        unknown = set(params) - set(self.defaults)
+        if unknown:
+            raise ValueError(f"{self.key}: unknown parameters {sorted(unknown)}")
+        self.params = {**self.defaults, **params}
+
+    def feature_params(self) -> dict[str, Any]:
+        """Arguments for indicators.add_features that this strategy needs."""
+        return {}
+
+    @abstractmethod
+    def on_bar(self, bar: Any, session_state: dict) -> Signal | None:
+        """`bar` is a namedtuple row; `session_state` is per symbol+session scratch space."""
+
+    def manage(self, bar: Any, position: PositionView, session_state: dict) -> float | str | None:
+        """Called on each completed bar while a position is open. Return a new stop (only a tighter
+        one is applied), EXIT to close at the next price, or None to leave the position alone."""
+        return None
+
+    def describe(self) -> dict[str, Any]:
+        return {"key": self.key, "version": self.version, "params": self.params}

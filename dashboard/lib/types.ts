@@ -1,0 +1,108 @@
+export type Run = {
+  id: string;
+  kind: "live_data" | "replay";
+  strategy_key: string;
+  strategy_version: string;
+  params: Record<string, unknown>;
+  symbols: string[];
+  timeframe: string;
+  status: string;
+  replay_date: string | null;
+  started_at: string;
+  ended_at: string | null;
+  last_heartbeat_at: string | null;
+  trades: number;
+  net_pnl: string;
+};
+
+export type Position = {
+  id: string;
+  symbol: string;
+  side: "long" | "short";
+  qty: number;
+  entry: string;
+  stop: string;
+  target: string | null;
+  opened_at: string;
+  last: number | null;
+  unrealized: number | null;
+};
+
+export type Overview = {
+  run: null | {
+    id: string;
+    kind: string;
+    status: string;
+    strategy_key: string;
+    params: Record<string, unknown>;
+    symbols: string[];
+    timeframe: string;
+    started_at: string;
+    ended_at: string | null;
+    last_heartbeat_at: string | null;
+    heartbeat_age_s: number | null;
+    data_ok: boolean | null;
+    feed_connected: boolean | null;
+    feed_error: string | null;
+    max_tick_age_s: number | null;
+  };
+  session_date: string;
+  today: { trades: number; closed: number; wins: number; net: number; gross: number; fees: number; unrealized: number };
+  limits: { capital: number; max_trades_per_day: number; max_daily_loss: number; max_open_positions: number; risk_per_trade: number };
+  open_positions: Position[];
+  trader_process: null | { status: string; detail: Record<string, any>; updated_at: string; age_s: number };
+  kite: { configured: boolean; logged_in: boolean; user_id: string | null; expires_at: string | null };
+  market: { trading_day: boolean | null; open: boolean; now: string };
+  execution_mode: string;
+};
+
+export type Trade = {
+  id: string;
+  run_id: string;
+  session_date: string;
+  symbol: string;
+  side: "long" | "short";
+  qty: number;
+  entry_time: string;
+  entry_price: string;
+  exit_time: string | null;
+  exit_price: string | null;
+  exit_reason: string | null;
+  gross_pnl: string;
+  fees: string;
+  slippage: string;
+  net_pnl: string;
+  initial_risk: string | null;
+  r_multiple: string | null;
+  strategy_key: string | null;
+};
+
+export type DailyRow = { session_date: string; trades: number; wins: number; net: number; gross: number; fees: number; equity: number };
+
+export type Performance = {
+  capital: number;
+  summary: {
+    trades: number; days: number; net_pnl: number; gross_pnl: number; fees: number; win_rate: number | null;
+    profit_factor: number | null; avg_trade: number | null; avg_r: number | null; max_drawdown: number;
+    return_pct: number; daily_sharpe: number | null; best_day: number | null; worst_day: number | null;
+    long_trades: number; short_trades: number;
+  };
+  daily: DailyRow[];
+};
+
+export type SignalRow = {
+  id: string; created_at: string; session_date: string; symbol: string; side: string; strategy_key: string;
+  signal_type: string; entry_reference: string; stop_reference: string; score: string | null; status: string;
+  decision_reason: string | null; rationale: Record<string, unknown>;
+};
+
+export type RiskEvent = {
+  id: number; created_at: string; session_date: string; severity: "info" | "warning" | "critical";
+  rule_key: string; message: string; context: Record<string, unknown>;
+};
+
+export type Backtest = {
+  id: string; strategy_key: string; strategy_version: string; parameters: Record<string, unknown>;
+  start_date: string; end_date: string; initial_capital: string; status: string;
+  metrics: Record<string, any>; created_at: string;
+};

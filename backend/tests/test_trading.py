@@ -1,0 +1,327 @@
+from datetime import date, datetime, time, timedelta
+
+import pandas as pd
+import pytest
+
+from app.market.calendar import IST
+from app.research.costs import CostModel
+from app.strategies.base import Signal, Strategy
+from app.trading.candles import BarBuilder, bucket_start
+from app.trading.execution import (
+    DuplicateOrder,
+    LiveExecutionDisabled,
+    LiveExecutor,
+    OrderManager,
+    OrderRequest,
+    PaperExecutor,
+    build_executor,
+)
+from app.trading.feeds import replay_ticks
+from app.trading.risk import RiskConfig
+from app.trading.session import Instrument, PaperSession
+from tests.bars import make_bars, random_walk
+from tests.memory_store import MemoryStore
+
+DAY = date(2026, 10, 5)
+NO_SLIP = CostModel(slippage_bps=0)
+
+
+def at(h, m, s=0, d=DAY):
+    return datetime(d.year, d.month, d.day, h, m, s, tzinfo=IST)
+
+
+# --- candles -----------------------------------------------------------------
+
+def test_buckets_align_to_session_open():
+    assert bucket_start(at(9, 19, 59), 5) == at(9, 15)
+    assert bucket_start(at(9, 20), 5) == at(9, 20)
+    assert bucket_start(at(10, 44, 10), 15) == at(10, 30)
+
+
+def test_bar_builder_ohlcv_and_rollover():
+    b = BarBuilder(5)
+    assert b.on_tick("X", 100, at(9, 15, 1), 1000) == []
+    b.on_tick("X", 103, at(9, 16), 1300)
+    b.on_tick("X", 99, at(9, 18), 1500)
+    b.on_tick("X", 101, at(9, 19, 50), 1600)
+    (bar,) = b.on_tick("X", 102, at(9, 20, 2), 1700)
+    assert (bar.ts, bar.open, bar.high, bar.low, bar.close) == (at(9, 15), 100, 103, 99, 101)
+    assert bar.volume == 600  # 1600 - 1000 baseline
+    (bar2,) = b.flush(at(9, 25, 5))
+    assert bar2.ts == at(9, 20) and bar2.volume == 100
+
+
+def test_late_ticks_do_not_reopen_emitted_bars():
+    b = BarBuilder(1, grace_seconds=0)
+    b.on_tick("X", 100, at(9, 15, 10))
+    assert len(b.flush(at(9, 16))) == 1
+    assert b.on_tick("X", 50, at(9, 15, 59)) == []
+    assert b.flush(at(9, 17)) == []
+
+
+def test_replay_ticks_preserve_candles():
+    bars = make_bars("X", [(100, 102, 99, 101, 500), (101, 101.5, 98, 98.5, 300)])
+    bars["ts"] = bars["ts"].map(lambda t: t)  # keep tz-aware
+    builder = BarBuilder(5, grace_seconds=0)
+    out = []
+    for t in replay_ticks(pd.DataFrame(bars), 5):
+        out += builder.on_tick(t.symbol, t.price, t.ts, t.cum_volume)
+    out += builder.flush(at(10, 0))
+    assert [(b.open, b.high, b.low, b.close, b.volume) for b in out] == [(100, 102, 99, 101, 500),
+                                                                          (101, 101.5, 98, 98.5, 300)]
+
+
+# --- execution ---------------------------------------------------------------
+
+def _req(**kw):
+    base = dict(symbol="X", instrument_id=1, side="buy", position_side="long", qty=10, order_type="market",
+                reference_price=100.0, idempotency_key="k1", purpose="entry")
+    return OrderRequest(**{**base, **kw})
+
+
+def test_paper_executor_slips_market_orders_and_not_limits():
+    ex = PaperExecutor(CostModel(slippage_bps=10))
+    assert ex.execute(_req(), at(10, 0)).price == pytest.approx(100.1)
+    assert ex.execute(_req(side="sell", order_type="limit", limit_price=105.0), at(10, 0)).price == 105.0
+
+
+def test_order_manager_refuses_duplicate_idempotency_key():
+    om = OrderManager(PaperExecutor(NO_SLIP), MemoryStore())
+    om.submit(_req(), at(10, 0))
+    with pytest.raises(DuplicateOrder):
+        om.submit(_req(), at(10, 1))
+
+
+def test_live_executor_cannot_be_constructed():
+    with pytest.raises(LiveExecutionDisabled):
+        LiveExecutor()
+    assert isinstance(build_executor(), PaperExecutor)
+
+
+# --- session -----------------------------------------------------------------
+
+class Scripted(Strategy):
+    key, version, defaults = "scripted", "test", {"at": {}}
+
+    def on_bar(self, bar, state):
+        return self.params["at"].get((bar.symbol, bar.ts.to_pydatetime() if hasattr(bar.ts, "to_pydatetime") else bar.ts))
+
+
+def make_session(signals, symbols=("X",), risk=None, store=None, allow_shorts=False, short_eligible=False):
+    store = store or MemoryStore()
+    instruments = {s: Instrument(s, i + 1, short_eligible) for i, s in enumerate(symbols)}
+    risk = risk or RiskConfig(capital=20_000, risk_per_trade=50, max_daily_loss=200, max_open_positions=2)
+    sess = PaperSession(Scripted(at=signals), instruments, risk, OrderManager(PaperExecutor(NO_SLIP), store), store,
+                        "5m", NO_SLIP, allow_shorts=allow_shorts)
+    return sess, store
+
+
+def feed_bar(sess, symbol, start, o, h, l, c, v=1000):
+    from app.trading.candles import Bar
+
+    sess.on_bar(Bar(symbol, start, o, h, l, c, v))
+
+
+def test_signal_fills_on_next_tick_then_hits_target():
+    sess, store = make_session({("X", at(9, 30)): Signal("long", 99.0, 2.0)})
+    feed_bar(sess, "X", at(9, 30), 100, 100.5, 99.8, 100)
+    assert list(sess.pending) == ["X"]
+    sess.on_tick("X", 100.0, at(9, 35, 1))
+    pos = sess.open["X"]
+    assert (pos.qty, pos.entry_price, pos.target) == (50, 100.0, 102.0)
+    sess.on_tick("X", 101.0, at(9, 40))
+    sess.on_tick("X", 102.3, at(9, 41))
+    (t,) = store.trades
+    assert t["reason"] == "target" and t["exit"] == 102.0 and t["gross"] == pytest.approx(100)
+    assert not sess.open and sess.day_trades[DAY] == 1
+
+
+def test_stop_exits_at_market_tick():
+    sess, store = make_session({("X", at(9, 30)): Signal("long", 99.0, 2.0)})
+    feed_bar(sess, "X", at(9, 30), 100, 100.5, 99.8, 100)
+    sess.on_tick("X", 100.0, at(9, 35, 1))
+    sess.on_tick("X", 98.6, at(9, 36))  # gapped through 99
+    assert store.trades[0]["reason"] == "stop" and store.trades[0]["exit"] == 98.6
+
+
+def test_force_exit_on_clock():
+    sess, store = make_session({("X", at(14, 30)): Signal("long", 90.0, 5.0)})
+    feed_bar(sess, "X", at(14, 30), 100, 100.5, 99.8, 100)
+    sess.on_tick("X", 100.0, at(14, 35, 1))
+    sess.on_tick("X", 100.4, at(14, 49))
+    sess.on_clock(at(14, 50))
+    assert store.trades[0]["reason"] == "time_exit" and store.trades[0]["exit"] == 100.4
+
+
+def test_open_position_warning_before_force_exit():
+    sess, store = make_session({("X", at(14, 30)): Signal("long", 90.0, 5.0)})
+    feed_bar(sess, "X", at(14, 30), 100, 100.5, 99.8, 100)
+    sess.on_tick("X", 100.0, at(14, 35, 1))
+    sess.on_clock(at(14, 44, 59))
+    assert not [e for e in store.risk_events if e["rule"] == "open_before_force_exit"]
+    sess.on_clock(at(14, 45))
+    sess.on_clock(at(14, 46))
+    (warn,) = [e for e in store.risk_events if e["rule"] == "open_before_force_exit"]
+    assert warn["severity"] == "warning" and "X" in warn["message"] and "14:50" in warn["message"]
+    assert sess.open  # warning only; the exit still happens at 14:50
+
+
+def test_no_exit_warning_when_flat():
+    sess, store = make_session({})
+    sess.on_clock(at(14, 45))
+    assert not store.risk_events
+
+
+def test_shorts_need_both_setting_and_eligibility():
+    sig = {("X", at(9, 30)): Signal("short", 101.0, 2.0)}
+    for allow, eligible in [(False, True), (True, False)]:
+        sess, store = make_session(sig, allow_shorts=allow, short_eligible=eligible)
+        feed_bar(sess, "X", at(9, 30), 100, 100.5, 99.8, 100)
+        assert not sess.pending
+        (s,) = store.signals.values()
+        assert s["status"] == "rejected" and s["reason"] == "short_not_permitted"
+    sess, _ = make_session(sig, allow_shorts=True, short_eligible=True)
+    feed_bar(sess, "X", at(9, 30), 100, 100.5, 99.8, 100)
+    assert list(sess.pending) == ["X"]
+
+
+def test_stale_data_blocks_new_entries():
+    sess, store = make_session({("X", at(9, 30)): Signal("long", 99.0, 2.0)})
+    sess.set_data_ok(False, at(9, 34), {})
+    feed_bar(sess, "X", at(9, 30), 100, 100.5, 99.8, 100)
+    assert not sess.pending
+    assert next(iter(store.signals.values()))["reason"] == "stale_market_data"
+    assert any(e["rule"] == "market_data" and e["severity"] == "critical" for e in store.risk_events)
+
+
+def test_pending_entry_expires_without_ticks():
+    sess, store = make_session({("X", at(9, 30)): Signal("long", 99.0, 2.0)})
+    feed_bar(sess, "X", at(9, 30), 100, 100.5, 99.8, 100)
+    sess.on_clock(at(9, 45))
+    assert not sess.pending and next(iter(store.signals.values()))["status"] == "expired"
+
+
+def test_daily_loss_limit_stops_entries_and_logs_once():
+    signals = {("X", at(9, 30) + timedelta(minutes=15 * i)): Signal("long", 99.0, 5.0) for i in range(6)}
+    sess, store = make_session(signals, risk=RiskConfig(max_daily_loss=200, max_trades_per_day=10))
+    for i in range(6):
+        start = at(9, 30) + timedelta(minutes=15 * i)
+        feed_bar(sess, "X", start, 100, 100.5, 99.8, 100)
+        sess.on_tick("X", 100.0, start + timedelta(minutes=5, seconds=1))
+        sess.on_tick("X", 98.9, start + timedelta(minutes=6))
+    assert len(store.trades) == 4  # each loses ~₹55; the 5th entry is refused
+    assert [e["rule"] for e in store.risk_events].count("daily_loss_limit") >= 1
+    assert sum(1 for e in store.risk_events if e["severity"] == "warning") == 1
+
+
+def test_restore_resumes_open_positions():
+    store = MemoryStore()
+    sess, _ = make_session({}, store=store)
+    import uuid
+
+    pid = uuid.uuid4()
+    sess.restore({"positions": [{
+        "id": pid, "signal_id": None, "symbol": "X", "instrument_id": 1, "side": "long", "quantity": 10,
+        "average_entry_price": 100, "opened_at": at(9, 40), "stop_price": 99, "target_price": 102,
+        "initial_risk": 10, "metadata": {"entry_fees": 1.0}, "session_date": DAY,
+    }], "closed_trades": 2, "net": -30.0}, DAY)
+    assert sess.day_trades[DAY] == 3 and sess.day_net[DAY] == -30.0 and store.adopted == [pid]
+    sess.on_tick("X", 98.5, at(10, 0))
+    assert store.trades[0]["reason"] == "stop"
+
+
+def test_session_matches_engine_rules_on_random_data():
+    """Replay random 1m candles through the live pipeline with a real strategy: rules hold."""
+    from app.strategies import build_strategy
+
+    hist = random_walk("X", date(2026, 9, 1), date(2026, 10, 2), seed=3)
+    day_bars = random_walk("X", DAY, DAY, seed=4, price=float(hist["close"].iloc[-1]))
+    store = MemoryStore()
+    sess = PaperSession(build_strategy("drift_short"), {"X": Instrument("X", 1, short_eligible=True)},
+                        RiskConfig(allow_shorts=True), OrderManager(PaperExecutor(), store), store, "5m", history=hist,
+                        allow_shorts=True)
+    builder = BarBuilder(5, grace_seconds=0)
+    for t in replay_ticks(day_bars, 5):
+        for bar in builder.flush(t.ts):
+            sess.on_bar(bar)
+        sess.on_clock(t.ts)
+        for bar in builder.on_tick(t.symbol, t.price, t.ts, t.cum_volume):
+            sess.on_bar(bar)
+        sess.on_tick(t.symbol, t.price, t.ts)
+    sess.on_clock(at(15, 30))
+    assert not sess.open
+    for t in store.trades:
+        assert t["exit_time"].time() <= time(15, 30)
+
+
+# --- session: stocks in play and strategy-managed stops ----------------------------
+
+def _history(symbols, days=6, end=DAY):
+    from app.market.calendar import trading_days
+
+    frames = []
+    for d in trading_days(end - timedelta(days=20), end - timedelta(days=1))[-days:]:
+        for s in symbols:
+            frames.append(make_bars(s, [(100, 100.2, 99.8, 100, 1000)] * 75, d))
+    return pd.concat(frames, ignore_index=True)
+
+
+def test_in_play_selection_gates_signals_until_all_bars_are_in():
+    from app.research.universe import InPlayFilter
+
+    store = MemoryStore()
+    sigs = {("X", at(9, 15)): Signal("long", 98.0, 2.0), ("Y", at(9, 15)): Signal("long", 98.0, 2.0)}
+    risk = RiskConfig(capital=20_000, risk_per_trade=50, max_daily_loss=200, max_open_positions=2)
+    instruments = {s: Instrument(s, i + 1) for i, s in enumerate(("X", "Y"))}
+    sess = PaperSession(Scripted(at=sigs), instruments, risk, OrderManager(PaperExecutor(NO_SLIP), store), store,
+                        "5m", NO_SLIP, history=_history(("X", "Y")),
+                        in_play=InPlayFilter(top_n=1, select_bar=1, min_rvol=1.5))
+    feed_bar(sess, "X", at(9, 15), 100, 100.5, 99.8, 100.3, v=8000)  # 8x normal opening volume
+    assert not sess.pending  # waits for the selection
+    feed_bar(sess, "Y", at(9, 15), 100, 100.5, 99.8, 100.3, v=1000)
+    sess.on_clock(at(9, 20, 5))
+    assert list(sess.pending) == ["X"]
+    assert any(e["rule"] == "in_play_selection" and "X" in e["message"] for e in store.risk_events)
+
+
+def test_session_applies_strategy_trailing_stop():
+    class Trail(Scripted):
+        def manage(self, bar, position, state):
+            return bar.close - 0.5
+
+    store = MemoryStore()
+    sigs = {("X", at(9, 30)): Signal("long", 98.0, None)}
+    risk = RiskConfig(capital=20_000, risk_per_trade=50, max_daily_loss=200, max_open_positions=2)
+    sess = PaperSession(Trail(at=sigs), {"X": Instrument("X", 1)}, risk, OrderManager(PaperExecutor(NO_SLIP), store),
+                        store, "5m", NO_SLIP)
+    feed_bar(sess, "X", at(9, 30), 100, 100.5, 99.8, 100)
+    sess.on_tick("X", 100.0, at(9, 35, 1))
+    feed_bar(sess, "X", at(9, 35), 100, 101.5, 100, 101.4)
+    assert sess.open["X"].stop == pytest.approx(100.9)
+    assert store.stop_updates and store.stop_updates[-1][1] == pytest.approx(100.9)
+    sess.on_tick("X", 100.8, at(9, 41))
+    assert store.trades[0]["reason"] == "stop"
+
+
+def test_session_limit_entry_waits_for_price_then_lapses():
+    store = MemoryStore()
+    sig = Signal("short", 102.0, None, limit_price=100.0)
+    risk = RiskConfig(capital=20_000, risk_per_trade=50, max_daily_loss=200, max_open_positions=2, allow_shorts=True)
+    sess = PaperSession(Scripted(at={("X", at(9, 15)): sig}), {"X": Instrument("X", 1, short_eligible=True)}, risk,
+                        OrderManager(PaperExecutor(CostModel(slippage_bps=10)), store), store, "5m", NO_SLIP,
+                        allow_shorts=True)
+    feed_bar(sess, "X", at(9, 15), 100, 100.2, 99.8, 100)
+    sess.on_tick("X", 99.7, at(9, 20, 5))  # below the sell limit: no fill yet
+    assert "X" in sess.pending and not sess.open
+    sess.on_tick("X", 100.05, at(9, 21))   # trades through the limit: filled at the better tick price
+    assert sess.open["X"].entry_price == 100.05 and sess.open["X"].slippage == 0
+
+    store2 = MemoryStore()
+    sess2 = PaperSession(Scripted(at={("X", at(9, 15)): sig}), {"X": Instrument("X", 1, short_eligible=True)}, risk,
+                         OrderManager(PaperExecutor(), store2), store2, "5m", NO_SLIP, allow_shorts=True)
+    feed_bar(sess2, "X", at(9, 15), 100, 100.2, 99.8, 100)
+    sess2.on_tick("X", 99.7, at(9, 21))
+    sess2.on_clock(at(9, 25, 1))
+    assert not sess2.pending and not sess2.open
+    (s,) = store2.signals.values()
+    assert s["status"] == "expired" and s["reason"] == "limit_not_filled"

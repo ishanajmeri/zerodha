@@ -1,0 +1,180 @@
+{
+  "_source": "NSE Capital Market segment circulars. Add each year from the official circular only.",
+  "_notes": "Special sessions (e.g. Muhurat trading) are not trading days for this bot.",
+  "years": {
+    "2025": [
+      {
+        "date": "2025-02-26",
+        "name": "Mahashivratri",
+        "circular": "NSE/CMTR/65587"
+      },
+      {
+        "date": "2025-03-14",
+        "name": "Holi",
+        "circular": "NSE/CMTR/65587"
+      },
+      {
+        "date": "2025-03-31",
+        "name": "Id-Ul-Fitr (Ramadan Eid)",
+        "circular": "NSE/CMTR/65587"
+      },
+      {
+        "date": "2025-04-10",
+        "name": "Shri Mahavir Jayanti",
+        "circular": "NSE/CMTR/65587"
+      },
+      {
+        "date": "2025-04-14",
+        "name": "Dr. Baba Saheb Ambedkar Jayanti",
+        "circular": "NSE/CMTR/65587"
+      },
+      {
+        "date": "2025-04-18",
+        "name": "Good Friday",
+        "circular": "NSE/CMTR/65587"
+      },
+      {
+        "date": "2025-05-01",
+        "name": "Maharashtra Day",
+        "circular": "NSE/CMTR/65587"
+      },
+      {
+        "date": "2025-08-15",
+        "name": "Independence Day",
+        "circular": "NSE/CMTR/65587"
+      },
+      {
+        "date": "2025-08-27",
+        "name": "Ganesh Chaturthi",
+        "circular": "NSE/CMTR/65587"
+      },
+      {
+        "date": "2025-10-02",
+        "name": "Mahatma Gandhi Jayanti/Dussehra",
+        "circular": "NSE/CMTR/65587"
+      },
+      {
+        "date": "2025-10-21",
+        "name": "Diwali Laxmi Pujan (Muhurat trading)",
+        "circular": "NSE/CMTR/65587"
+      },
+      {
+        "date": "2025-10-22",
+        "name": "Diwali-Balipratipada",
+        "circular": "NSE/CMTR/65587"
+      },
+      {
+        "date": "2025-11-05",
+        "name": "Prakash Gurpurb Sri Guru Nanak Dev",
+        "circular": "NSE/CMTR/65587"
+      },
+      {
+        "date": "2025-12-25",
+        "name": "Christmas",
+        "circular": "NSE/CMTR/65587"
+      }
+    ],
+    "2026": [
+      {
+        "date": "2026-01-15",
+        "name": "Municipal Corporation Election in Maharashtra",
+        "circular": "NSE/CMTR/72260"
+      },
+      {
+        "date": "2026-01-26",
+        "name": "Republic Day",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-02-15",
+        "name": "Mahashivratri (Sunday)",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-03-03",
+        "name": "Holi",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-03-21",
+        "name": "Id-Ul-Fitr (Saturday)",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-03-26",
+        "name": "Shri Ram Navami",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-03-31",
+        "name": "Shri Mahavir Jayanti",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-04-03",
+        "name": "Good Friday",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-04-14",
+        "name": "Dr. Baba Saheb Ambedkar Jayanti",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-05-01",
+        "name": "Maharashtra Day",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-05-28",
+        "name": "Bakri Id",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-06-26",
+        "name": "Muharram",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-08-15",
+        "name": "Independence Day (Saturday)",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-09-14",
+        "name": "Ganesh Chaturthi",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-10-02",
+        "name": "Mahatma Gandhi Jayanti",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-10-20",
+        "name": "Dussehra",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-11-08",
+        "name": "Diwali Laxmi Pujan (Sunday, Muhurat trading)",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-11-10",
+        "name": "Diwali-Balipratipada",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-11-24",
+        "name": "Prakash Gurpurb Sri Guru Nanak Dev",
+        "circular": "NSE/CMTR/71775"
+      },
+      {
+        "date": "2026-12-25",
+        "name": "Christmas",
+        "circular": "NSE/CMTR/71775"
+      }
+    ]
+  }
+}

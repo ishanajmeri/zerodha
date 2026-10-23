@@ -1,0 +1,88 @@
+from typing import Literal
+
+from pydantic import Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_env: str = "development"
+    log_level: str = "INFO"
+    database_url: str = "postgresql+psycopg://trading:trading_dev_only@localhost:5432/trading_bot"
+
+    execution_mode: Literal["paper", "live"] = "paper"
+    live_trading_enabled: bool = False
+    allow_short_selling: bool = True
+
+    starting_capital_inr: float = Field(default=20_000, gt=0)
+    risk_per_trade_inr: float = Field(default=50, gt=0)
+    max_risk_per_trade_inr: float = Field(default=100, gt=0)
+    max_daily_loss_inr: float = Field(default=200, gt=0)
+    max_trades_per_day: int = Field(default=5, ge=1, le=20)
+    min_trades_target: int = Field(default=3, ge=0, le=20)
+    max_open_positions: int = Field(default=2, ge=1, le=10)
+
+    market_timezone: str = "Asia/Kolkata"
+    market_open: str = "09:15"
+    no_new_entries_after: str = "14:45"
+    exit_warning_at: str = "14:45"  # dashboard warning if anything is still open
+    force_exit_by: str = "14:50"
+
+    # Kite Connect (read-only in V1). The secret never leaves the backend.
+    kite_api_key: str | None = None
+    kite_api_secret: SecretStr | None = None
+    kite_redirect_url: str = "http://127.0.0.1:8000/auth/kite/callback"
+    # Kite allows 3 historical-data requests/second; stay under it.
+    kite_historical_min_interval_seconds: float = Field(default=0.4, ge=0.34)
+
+    # Paper trader (milestone 4)
+    trading_strategy: str = "drift_short"
+    trading_strategy_params: str = "{}"  # JSON object of strategy parameters
+    trading_symbols: str = ""  # comma-separated NSE symbols
+    trading_timeframe: Literal["3m", "5m", "15m"] = "5m"
+    trading_warmup_days: int = Field(default=15, ge=3, le=60)
+    # Stocks-in-play screener: 0 = trade every symbol in TRADING_SYMBOLS; N = only the day's top N.
+    trading_in_play_top: int = Field(default=0, ge=0, le=50)
+    trading_in_play_bar: int = Field(default=1, ge=1, le=12)  # select once this many bars have closed
+    trading_in_play_min_rvol: float = Field(default=1.5, ge=0)
+    trading_in_play_min_gap_pct: float = Field(default=0.0, ge=0)
+    trading_in_play_rank: Literal["rvol", "gap", "rvol_x_gap", "drift"] = "rvol"
+    trading_in_play_max_drift_pct: float | None = None
+    trading_in_play_min_signed_gap_pct: float | None = None
+    trading_in_play_max_market_gap_pct: float | None = None
+    # Data-only market index for the market-gap filter (subscribed and loaded, never traded), e.g. "NIFTY 50".
+    trading_market_symbol: str | None = None
+    trading_in_play_min_turnover_cr: float | None = None
+    stale_data_seconds: int = Field(default=90, ge=10)
+
+    @property
+    def trading_symbol_list(self) -> list[str]:
+        return [s.strip().upper() for s in self.trading_symbols.split(",") if s.strip()]
+
+    @property
+    def kite_configured(self) -> bool:
+        return bool(self.kite_api_key and self.kite_api_secret and self.kite_api_secret.get_secret_value())
+
+    @property
+    def psycopg_dsn(self) -> str:
+        # DATABASE_URL uses the SQLAlchemy dialect prefix; psycopg wants plain postgresql://.
+        return self.database_url.replace("postgresql+psycopg://", "postgresql://", 1)
+
+    @model_validator(mode="after")
+    def enforce_safe_live_defaults(self):
+        # V1 deliberately refuses to start in live mode. A future, separately reviewed
+        # live-execution milestone must replace this guard with a deliberate gate.
+        if self.execution_mode == "live" or self.live_trading_enabled:
+            raise ValueError(
+                "Live execution is not implemented in V1. "
+                "Keep EXECUTION_MODE=paper and LIVE_TRADING_ENABLED=false."
+            )
+        if self.risk_per_trade_inr > self.max_risk_per_trade_inr:
+            raise ValueError("RISK_PER_TRADE_INR cannot exceed MAX_RISK_PER_TRADE_INR")
+        if self.min_trades_target > self.max_trades_per_day:
+            raise ValueError("MIN_TRADES_TARGET cannot exceed MAX_TRADES_PER_DAY")
+        return self
+
+
+settings = Settings()
