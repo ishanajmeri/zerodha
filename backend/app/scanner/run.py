@@ -4,7 +4,7 @@ minutes from 09:30, which ones meet the rules in app.scanner.rules. It never pla
     python -m app.scanner.run live        # long-running; scans each market day
     python -m app.scanner.run scan --date 2026-10-23 --at 10:15   # one scan from stored candles
 
-Each morning at 08:30 it rebuilds the 'liquid' stock pool (MIS list, price band, turnover, history):
+Each morning at 08:30 it rebuilds the stock pool (MIS list, price band, turnover, history):
 about 15 minutes of Kite history requests, done before the open.
 """
 
@@ -219,17 +219,17 @@ def scan_times(day: date, minutes: int, opening_range_minutes: int) -> list[date
 
 
 def _pool(kite, day: date) -> list[str]:
-    from app.market.pool import build_liquid_pool, latest_pool
+    from app.market.pool import build_pool, latest_pool
     from app.trading.run import in_play_from_settings
 
-    found = latest_pool(day, pool="liquid")
+    found = latest_pool(day)
     if found is not None and found[0] == day and found[1]:
         return found[1]  # a restart reuses the day's pool
     report("building_pool")
     try:
-        return build_liquid_pool(kite, day, in_play_from_settings())
+        return build_pool(kite, day, in_play_from_settings())
     except Exception:  # noqa: BLE001 - fall back to the last good pool
-        log.exception("Liquid pool rebuild failed; using the latest stored pool")
+        log.exception("Stock pool rebuild failed; using the latest stored pool")
         if found is None or not found[1]:
             raise
         return found[1]
@@ -360,9 +360,9 @@ def scan_stored(day: date, at: time, symbols: list[str] | None = None) -> pd.Dat
     from app.market.pool import latest_pool
 
     if symbols is None:
-        found = latest_pool(day, pool="liquid")
+        found = latest_pool(day)
         if found is None:
-            raise SystemExit("No liquid pool stored; run: python -m app.cli build-pool --pool liquid")
+            raise SystemExit("No stock pool stored; run: python -m app.cli build-pool")
         symbols = found[1]
     rules = ScanRules.from_settings()
     scan_at = datetime.combine(day, at, IST)
@@ -380,7 +380,7 @@ def main(argv: list[str] | None = None) -> None:
     sc = sub.add_parser("scan", help="run one scan from stored candles and print the hits")
     sc.add_argument("--date", type=date.fromisoformat, required=True)
     sc.add_argument("--at", type=time.fromisoformat, required=True, help="scan time, e.g. 10:15")
-    sc.add_argument("--symbols", help="comma-separated; defaults to the stored liquid pool")
+    sc.add_argument("--symbols", help="comma-separated; defaults to the stored stock pool")
     sc.add_argument("--save", action="store_true", help="store the results like a live scan")
     args = parser.parse_args(argv)
     logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")

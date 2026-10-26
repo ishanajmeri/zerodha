@@ -1,14 +1,9 @@
 """Daily stock pool: the stocks the morning screen may pick from. Rebuilt before every open.
 
-1. NSE F&O stocks, from Kite's NFO futures. NSE keeps F&O stocks out of its ASM/GSM surveillance
-   frameworks and out of the trade-for-trade (BE) series, so neither needs a separate check.
-2. On Zerodha's MIS list: intraday trading, including shorts, is allowed. This list also refreshes
+1. On Zerodha's MIS list: intraday trading, including shorts, is allowed. This list also refreshes
    instruments.intraday_short_eligible for every NSE equity.
-3. The screen's point-in-time checks (price band, 20-session turnover, history), from stored 5m
-   candles, so the trader only subscribes to stocks that can pass them in the morning.
-
-A second pool, 'liquid', is every MIS stock (not only F&O) passing the same checks; the breakdown
-scanner (app.scanner) scans it.
+2. The screen's point-in-time checks (price band, 20-session turnover, history), from daily candles,
+   so the trader and the breakdown scanner (app.scanner) only watch stocks that can pass them.
 """
 
 import logging
@@ -72,13 +67,6 @@ def refresh_industries() -> int:
         ).rowcount
 
 
-def fo_underlyings(nfo_rows: list[dict]) -> set[str]:
-    """Underlyings with futures on NFO. Index names (NIFTY, BANKNIFTY, ...) drop out later,
-    when the pool is intersected with NSE cash equities."""
-    return {r["name"].strip().upper() for r in nfo_rows
-            if r.get("segment") == "NFO-FUT" and r.get("instrument_type") == "FUT" and r.get("name")}
-
-
 def pool_stats(bars: pd.DataFrame, day: date) -> pd.DataFrame:
     """Per symbol, as of the open of `day`: prev_close, turnover_cr (average ₹ crore traded over the
     last 20 sessions) and sessions_before. Same definitions as indicators.session_context."""
@@ -134,25 +122,6 @@ def refresh_mis_eligibility(kite) -> tuple[dict[str, float], set[str]]:
 
 
 def build_pool(kite, day: date, flt: InPlayFilter, throttle=None) -> list[str]:
-    """Rebuild and store `day`'s F&O pool; returns the selected symbols."""
-    from app.kite.historical import backfill_symbol
-    from app.research.data import load_bars
-
-    mis, equities = refresh_mis_eligibility(kite)
-    fo = fo_underlyings(kite.instruments("NFO")) & equities  # drops the indices
-    tradable = sorted(s for s in fo if s in mis)
-
-    start = day - timedelta(days=settings.trading_warmup_days * 2)
-    for sym in tradable:
-        try:
-            backfill_symbol(kite, sym, settings.trading_timeframe, start, day, throttle=throttle)
-        except LookupError as e:
-            log.error("Pool backfill failed for %s: %s", sym, e)
-    stats = pool_stats(load_bars(tradable, settings.trading_timeframe, start, day - timedelta(days=1)), day)
-    return store_pool("fno", day, fo, mis, stats, flt)
-
-
-def build_liquid_pool(kite, day: date, flt: InPlayFilter, throttle=None) -> list[str]:
     """Every NSE equity on the MIS list that passes `flt`'s price, turnover and history checks.
     The checks use daily candles (one request per stock); the selected stocks then get the 5m
     history the scanner needs. Returns the selected symbols."""
@@ -173,7 +142,7 @@ def build_liquid_pool(kite, day: date, flt: InPlayFilter, throttle=None) -> list
         except LookupError as e:
             log.error("Daily backfill failed for %s: %s", sym, e)
     stats = pool_stats(load_bars(tradable, "1d", start, prev_day), day)
-    selected = store_pool("liquid", day, tradable, mis, stats, flt)
+    selected = store_pool(day, tradable, mis, stats, flt)
     warm_from = day - timedelta(days=settings.trading_warmup_days * 2)
     for sym in selected:
         try:
@@ -183,7 +152,7 @@ def build_liquid_pool(kite, day: date, flt: InPlayFilter, throttle=None) -> list
     return selected
 
 
-def store_pool(pool: str, day: date, universe, mis: dict[str, float], stats: pd.DataFrame,
+def store_pool(day: date, universe, mis: dict[str, float], stats: pd.DataFrame,
                flt: InPlayFilter) -> list[str]:
     """Write one row per stock of `universe` with why it was left out; returns the selected symbols."""
     rows = []
@@ -191,47 +160,44 @@ def store_pool(pool: str, day: date, universe, mis: dict[str, float], stats: pd.
         st = stats.loc[sym].to_dict() if sym in stats.index else None
         reasons = pool_reasons(st, flt) if sym in mis else ["not_on_mis_list"]
         st = st or {}
-        rows.append((pool, day, sym, sym in mis, mis.get(sym), _num(st.get("prev_close")),
+        rows.append((day, sym, sym in mis, mis.get(sym), _num(st.get("prev_close")),
                      _num(st.get("turnover_cr")),
                      None if st.get("sessions_before") is None else int(st["sessions_before"]), not reasons, reasons))
-    selected = [r[2] for r in rows if r[8]]
-    tradable = sum(1 for r in rows if r[3])
+    selected = [r[1] for r in rows if r[7]]
+    tradable = sum(1 for r in rows if r[2])
     with connect() as conn, conn.transaction():
-        conn.execute("DELETE FROM stock_pool WHERE pool = %s AND pool_date = %s", (pool, day))
+        conn.execute("DELETE FROM stock_pool WHERE pool_date = %s", (day,))
         with conn.cursor() as cur:
             cur.executemany(
                 """
-                INSERT INTO stock_pool (pool, pool_date, symbol, tradable, mis_leverage, prev_close, turnover_cr,
+                INSERT INTO stock_pool (pool_date, symbol, tradable, mis_leverage, prev_close, turnover_cr,
                                         sessions, selected, reasons)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 rows,
             )
         conn.execute(
             """
             INSERT INTO system_events (component, event_type, message, payload)
-            VALUES ('pool', 'pool_built', %s, jsonb_build_object('pool', %s::text, 'stocks', %s::int,
-                                                                  'tradable', %s::int, 'selected', %s::int))
+            VALUES ('pool', 'pool_built', %s, jsonb_build_object('stocks', %s::int, 'tradable', %s::int,
+                                                                  'selected', %s::int))
             """,
-            (f"Stock pool '{pool}' for {day}: {len(selected)} of {len(rows)} stocks", pool, len(rows), tradable,
-             len(selected)),
+            (f"Stock pool for {day}: {len(selected)} of {len(rows)} stocks", len(rows), tradable, len(selected)),
         )
-    log.info("Stock pool '%s' for %s: %d of %d stocks (%d on the MIS list)", pool, day, len(selected), len(rows),
-             tradable)
+    log.info("Stock pool for %s: %d of %d stocks (%d on the MIS list)", day, len(selected), len(rows), tradable)
     return selected
 
 
-def latest_pool(day: date, tradable_only: bool = False, pool: str = "fno") -> tuple[date, list[str]] | None:
+def latest_pool(day: date, tradable_only: bool = False) -> tuple[date, list[str]] | None:
     """The most recent stored pool on or before `day`: its date and symbols (selected ones, or with
     `tradable_only` every stock on the MIS list, for backtests that apply the checks themselves)."""
     column = "tradable" if tradable_only else "selected"
     with connect() as conn:
-        row = conn.execute("SELECT max(pool_date) AS d FROM stock_pool WHERE pool = %s AND pool_date <= %s",
-                           (pool, day)).fetchone()
+        row = conn.execute("SELECT max(pool_date) AS d FROM stock_pool WHERE pool_date <= %s", (day,)).fetchone()
         if row["d"] is None:
             return None
-        syms = conn.execute(f"SELECT symbol FROM stock_pool WHERE pool = %s AND pool_date = %s AND {column} "
-                            "ORDER BY symbol", (pool, row["d"])).fetchall()
+        syms = conn.execute(f"SELECT symbol FROM stock_pool WHERE pool_date = %s AND {column} ORDER BY symbol",
+                            (row["d"],)).fetchall()
     return row["d"], [r["symbol"] for r in syms]
 
 

@@ -33,7 +33,7 @@ from app.trading.store import PaperStore
 log = logging.getLogger("trader")
 
 PRE_OPEN_START = time(8, 55)
-POOL_START = time(8, 30)  # with a stock pool: building the 'liquid' pool takes ~15 minutes of Kite requests
+POOL_START = time(8, 30)  # with a stock pool: building the pool takes ~15 minutes of Kite requests
 LOOP_END = time(15, 31)
 HEARTBEAT_SECONDS = 10
 SUSPEND_GAP = timedelta(seconds=20)  # a loop pass normally takes well under a second
@@ -93,17 +93,15 @@ def trading_symbols(day: date, kite=None) -> list[str]:
         if not settings.trading_symbol_list:
             raise SystemExit("Set TRADING_SYMBOLS in .env (comma-separated NSE symbols)")
         return settings.trading_symbol_list
-    from app.market.pool import build_liquid_pool, build_pool, latest_pool
+    from app.market.pool import build_pool, latest_pool
 
-    pool = settings.trading_universe
     if not settings.trading_in_play_top:
-        raise SystemExit(f"TRADING_UNIVERSE={pool} needs the screener on: set TRADING_IN_PLAY_TOP > 0")
-    found = latest_pool(day, pool=pool)
+        raise SystemExit("TRADING_UNIVERSE=liquid needs the screener on: set TRADING_IN_PLAY_TOP > 0")
+    found = latest_pool(day)
     if kite is not None and (found is None or found[0] != day):  # a restart reuses the day's pool
-        build = build_liquid_pool if pool == "liquid" else build_pool
         try:
-            report("building_pool", pool=pool)
-            return build(kite, day, in_play_from_settings())
+            report("building_pool")
+            return build_pool(kite, day, in_play_from_settings())
         except Exception:  # noqa: BLE001 - fall back to the last good pool below
             log.exception("Stock pool rebuild failed; using the latest stored pool")
     if found is None or not found[1]:

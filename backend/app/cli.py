@@ -30,23 +30,21 @@ def _cmd_sync_instruments(_args) -> None:
 
 def _cmd_build_pool(args) -> None:
     from app.kite.auth import authenticated_client
-    from app.market.pool import build_liquid_pool, build_pool
+    from app.market.pool import build_pool
     from app.trading.run import in_play_from_settings
 
     day = args.date or datetime.now(IST).date()
-    build = build_liquid_pool if args.pool == "liquid" else build_pool
-    selected = build(authenticated_client(), day, in_play_from_settings())
-    print(f"Pool '{args.pool}' for {day}: {len(selected)} stocks")
+    selected = build_pool(authenticated_client(), day, in_play_from_settings())
+    print(f"Pool for {day}: {len(selected)} stocks")
     print(",".join(selected))
 
 
 def _symbols(raw: str) -> list[str]:
-    """Comma-separated symbols, or "pool" / "pool:liquid": every stock on the MIS list in the latest
-    stored F&O / liquid pool."""
-    if raw.strip().lower() in ("pool", "pool:fno", "pool:liquid"):
+    """Comma-separated symbols, or "pool": every stock on the MIS list in the latest stored pool."""
+    if raw.strip().lower() == "pool":
         from app.market.pool import latest_pool
 
-        found = latest_pool(datetime.now(IST).date(), tradable_only=True, pool=raw.strip().lower()[5:] or "fno")
+        found = latest_pool(datetime.now(IST).date(), tradable_only=True)
         if found is None:
             print("No stock pool stored yet; run build-pool first", file=sys.stderr)
             sys.exit(1)
@@ -208,10 +206,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("migrate", help="apply pending SQL migrations").set_defaults(func=_cmd_migrate)
     sub.add_parser("session", help="show the current Kite session").set_defaults(func=_cmd_session)
     sub.add_parser("sync-instruments", help="refresh the NSE equity master").set_defaults(func=_cmd_sync_instruments)
-    bp = sub.add_parser("build-pool", help="rebuild the daily stock pool (F&O stocks on Zerodha's MIS list)")
+    bp = sub.add_parser("build-pool", help="rebuild the daily stock pool (liquid stocks on Zerodha's MIS list)")
     bp.add_argument("--date", type=date.fromisoformat, help="pool date; defaults to today")
-    bp.add_argument("--pool", choices=["fno", "liquid"], default="fno",
-                    help="fno = F&O stocks (trader); liquid = every liquid MIS stock (scanner)")
     bp.set_defaults(func=_cmd_build_pool)
     se = sub.add_parser("short-eligible", help="mark symbols as intraday-shortable (from Zerodha's MIS list)")
     se.add_argument("--symbols", required=True)
@@ -227,7 +223,7 @@ def main(argv: list[str] | None = None) -> None:
     def research_args(p):
         p.add_argument("--strategy", required=True)
         p.add_argument("--symbols", required=True,
-                       help='comma-separated NSE symbols, or "pool" (F&O stocks on the MIS list, latest pool)')
+                       help='comma-separated NSE symbols, or "pool" (stocks on the MIS list, latest pool)')
         p.add_argument("--timeframe", choices=sorted(TIMEFRAMES), default="5m")
         p.add_argument("--from", dest="start", type=date.fromisoformat, required=True)
         p.add_argument("--to", type=date.fromisoformat, help="inclusive; defaults to today")

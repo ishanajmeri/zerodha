@@ -40,10 +40,9 @@ class Settings(BaseSettings):
     trading_strategy: str = "drift_short"
     trading_strategy_params: str = "{}"  # JSON object of strategy parameters
     trading_symbols: str = ""  # comma-separated NSE symbols
-    # "symbols" = trade TRADING_SYMBOLS; "liquid" = the daily pool of every liquid stock on Zerodha's MIS list;
-    # "fno" = the daily pool of F&O stocks on it. Pools are rebuilt before each open and need the screener on
-    # (TRADING_IN_PLAY_TOP > 0).
-    trading_universe: Literal["symbols", "liquid", "fno"] = "symbols"
+    # "symbols" = trade TRADING_SYMBOLS; "liquid" = the daily pool of every liquid stock on Zerodha's MIS list,
+    # rebuilt before each open. The pool needs the screener on (TRADING_IN_PLAY_TOP > 0).
+    trading_universe: Literal["symbols", "liquid"] = "symbols"
     trading_timeframe: Literal["3m", "5m", "15m"] = "5m"
     trading_warmup_days: int = Field(default=15, ge=3, le=60)
     # Stocks-in-play screener: 0 = trade every symbol in TRADING_SYMBOLS; N = only the day's top N.

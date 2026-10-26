@@ -3,7 +3,7 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from app.market.pool import fo_underlyings, parse_mis_page, pool_reasons, pool_stats
+from app.market.pool import parse_mis_page, pool_reasons, pool_stats
 from app.research.indicators import add_features
 from app.research.universe import InPlayFilter, select_in_play
 from tests.bars import make_bars, random_walk
@@ -27,16 +27,6 @@ MIS_HTML = """
 
 def test_mis_page_gives_symbol_and_leverage():
     assert parse_mis_page(MIS_HTML) == {"RELIANCE": 5.0, "M&M": 4.44}
-
-
-def test_fo_underlyings_come_from_stock_futures_only():
-    rows = [
-        {"segment": "NFO-FUT", "instrument_type": "FUT", "name": "RELIANCE"},
-        {"segment": "NFO-FUT", "instrument_type": "FUT", "name": "RELIANCE"},  # next expiry
-        {"segment": "NFO-FUT", "instrument_type": "FUT", "name": "NIFTY"},  # index; dropped against equities
-        {"segment": "NFO-OPT", "instrument_type": "CE", "name": "IDEA"},
-    ]
-    assert fo_underlyings(rows) == {"RELIANCE", "NIFTY"}
 
 
 def test_pool_stats_match_the_screens_features():
