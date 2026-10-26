@@ -325,3 +325,22 @@ def test_session_limit_entry_waits_for_price_then_lapses():
     assert not sess2.pending and not sess2.open
     (s,) = store2.signals.values()
     assert s["status"] == "expired" and s["reason"] == "limit_not_filled"
+
+
+def test_kite_tick_timestamps_are_read_as_process_local_time():
+    """KiteTicker uses datetime.fromtimestamp (naive local time); in Docker that is UTC, not IST."""
+    from app.trading.feeds import tick_time
+
+    epoch = datetime(2026, 10, 26, 9, 18, 21, tzinfo=IST).timestamp()
+    naive_local = datetime.fromtimestamp(epoch)  # what the SDK hands us, whatever the machine's TZ
+    assert tick_time(naive_local, at(10, 0)) == datetime(2026, 10, 26, 9, 18, 21, tzinfo=IST)
+    assert tick_time(None, at(10, 0)) == at(10, 0)
+
+
+def test_backfilled_bars_build_history_without_trading():
+    sess, store = make_session({("X", at(9, 30)): Signal("long", 99.0, 2.0)})
+    from app.trading.candles import Bar
+
+    sess.on_bar(Bar("X", at(9, 30), 100, 100.5, 99.8, 100, 1000), actionable=False)
+    assert not sess.pending and not store.signals
+    assert sess.history["X"][-1]["ts"] == at(9, 30)

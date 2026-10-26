@@ -28,9 +28,15 @@ class InPlayFilter:
     # Skip the whole day when the market opened above this gap, e.g. 0.0 = trade only when the market opened down.
     # The market is `market_symbol` (e.g. "NIFTY 50") when given, otherwise the median gap of the candidates.
     max_market_gap_pct: float | None = None
+    # ...and when it opened below this, e.g. -0.5 = skip big gap-down days (the market tends to bounce back).
+    min_market_gap_pct: float | None = None
     market_symbol: str | None = None
     # Skip stocks whose average daily traded value over the last 20 sessions is below this (₹ crore).
     min_turnover_cr: float | None = None
+    # Skip stocks whose previous close is outside this band (₹), and stocks with too little history.
+    min_price: float | None = None
+    max_price: float | None = None
+    min_sessions: int | None = None
 
     def describe(self) -> dict:
         return asdict(self)
@@ -47,6 +53,12 @@ def score_rows(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
         ok &= rows["gap_pct"] >= flt.min_signed_gap_pct
     if flt.min_turnover_cr is not None:
         ok &= rows["turnover_cr"] >= flt.min_turnover_cr
+    if flt.min_price is not None:
+        ok &= rows["prev_close"] >= flt.min_price
+    if flt.max_price is not None:
+        ok &= rows["prev_close"] <= flt.max_price
+    if flt.min_sessions is not None:
+        ok &= rows["sessions_before"] >= flt.min_sessions
     if flt.rank_by == "drift":
         score = -rows["drift_pct"]  # higher score = falls more during market hours
     else:
@@ -56,14 +68,19 @@ def score_rows(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
 
 def market_gap_ok(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
     """Per row: does its session pass the market-gap filter? rows: one selection-bar row per symbol and session."""
-    if flt.max_market_gap_pct is None:
+    if flt.max_market_gap_pct is None and flt.min_market_gap_pct is None:
         return pd.Series(True, index=rows.index)
     if flt.market_symbol:
         idx = rows[rows["symbol"] == flt.market_symbol].set_index("session_date")["gap_pct"]
         gap = rows["session_date"].map(idx)  # NaN (no market data) fails the filter
     else:
         gap = rows.groupby("session_date")["gap_pct"].transform("median")
-    return gap <= flt.max_market_gap_pct
+    ok = pd.Series(gap.notna(), index=rows.index)
+    if flt.max_market_gap_pct is not None:
+        ok &= gap <= flt.max_market_gap_pct
+    if flt.min_market_gap_pct is not None:
+        ok &= gap >= flt.min_market_gap_pct
+    return ok
 
 
 def candidates(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:

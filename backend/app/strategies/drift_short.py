@@ -1,3 +1,5 @@
+import math
+
 from app.strategies.base import Signal, Strategy
 
 
@@ -34,4 +36,8 @@ class DriftShort(Strategy):
         else:
             stop = bar.close * (1 + p["stop_pct"] / 100)
         limit = bar.close if p["entry"] == "limit" else None
-        return Signal("short", stop, None, 0.0, {"drift_pct": getattr(bar, "drift_pct", None)}, limit_price=limit)
+        drift = getattr(bar, "drift_pct", None)
+        # Score: the steadier the past drift down, the higher. When several entries fill on the same candle
+        # and only some trade slots are left, the highest score is taken first.
+        score = 0.0 if drift is None or math.isnan(drift) else -float(drift)
+        return Signal("short", stop, None, score, {"drift_pct": drift}, limit_price=limit)

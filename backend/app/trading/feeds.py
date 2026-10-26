@@ -21,6 +21,24 @@ class Tick:
     price: float
     ts: datetime
     cum_volume: int | None = None
+    bid: float | None = None  # best bid/ask from full-mode market depth, when present
+    ask: float | None = None
+
+
+def best_quotes(depth: dict | None) -> tuple[float | None, float | None]:
+    """Best bid and ask from a full-mode tick's depth; None where that side is empty (Kite sends 0)."""
+    if not depth:
+        return None, None
+    best = [(depth.get(side) or [{}])[0].get("price") or None for side in ("buy", "sell")]
+    return best[0], best[1]
+
+
+def tick_time(ts: datetime | None, fallback: datetime) -> datetime:
+    """KiteTicker builds timestamps with datetime.fromtimestamp, i.e. naive *process-local* time
+    (UTC inside Docker, IST on a Mac). Interpret them as local time, then convert to IST."""
+    if ts is None:
+        return fallback
+    return ts.astimezone(IST)
 
 
 class KiteTickFeed:
@@ -33,7 +51,9 @@ class KiteTickFeed:
         self.ticks: queue.Queue[Tick] = queue.Queue()
         self.connected = threading.Event()
         self.failed = threading.Event()
-        self.last_error: str | None = None
+        self.last_error: str | None = None  # cleared on reconnect; only meaningful while disconnected
+        self.disconnects = 0
+        self.last_disconnect_at: datetime | None = None
         self._ticker = KiteTicker(settings.kite_api_key, access_token, reconnect=True, reconnect_max_tries=300)
         self._ticker.on_ticks = self._on_ticks
         self._ticker.on_connect = self._on_connect
@@ -55,6 +75,7 @@ class KiteTickFeed:
         tokens = list(self.token_to_symbol)
         ws.subscribe(tokens)
         ws.set_mode(ws.MODE_FULL, tokens)
+        self.last_error = None
         self.connected.set()
         log.info("Kite ticker connected; subscribed %d instruments", len(tokens))
 
@@ -65,11 +86,13 @@ class KiteTickFeed:
             if symbol is None or not t.get("last_price"):
                 continue
             ts = t.get("exchange_timestamp") or t.get("last_trade_time")
-            ts = ts.replace(tzinfo=IST) if ts is not None and ts.tzinfo is None else (ts or now)
-            self.ticks.put(Tick(symbol, float(t["last_price"]), ts, t.get("volume_traded")))
+            bid, ask = best_quotes(t.get("depth"))
+            self.ticks.put(Tick(symbol, float(t["last_price"]), tick_time(ts, now), t.get("volume_traded"), bid, ask))
 
     def _on_close(self, _ws, code, reason) -> None:
         self.connected.clear()
+        self.disconnects += 1
+        self.last_disconnect_at = datetime.now(IST)
         log.warning("Kite ticker closed: %s %s", code, reason)
 
     def _on_error(self, _ws, code, reason) -> None:

@@ -49,6 +49,20 @@ services:
       db:
         condition: service_healthy
 
+  scanner:
+    # Breakdown scanner: every liquid MIS stock, scanned every 5 minutes from 09:30. Read-only; never trades.
+    build:
+      context: ./backend
+    container_name: trading-bot-scanner
+    restart: unless-stopped
+    command: ["python", "-m", "app.scanner.run", "live"]
+    env_file:
+      - .env
+    stop_grace_period: 15s
+    depends_on:
+      db:
+        condition: service_healthy
+
   dashboard:
     build:
       context: ./dashboard

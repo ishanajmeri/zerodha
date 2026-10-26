@@ -10,8 +10,12 @@ const LINKS = [
   { href: "/performance", label: "Performance" },
   { href: "/trades", label: "Trades" },
   { href: "/signals", label: "Signals & risk" },
+  { href: "/scanner", label: "Scanner" },
   { href: "/backtests", label: "Backtests" },
 ];
+
+// Pages that don't depend on the selected paper run.
+const RUN_FREE = new Set(["/backtests", "/scanner"]);
 
 export function useRun(): string {
   return useSearchParams().get("run") || "live";
@@ -42,14 +46,14 @@ export function Header() {
         {LINKS.map((l) => {
           const active = l.href === "/" ? pathname === "/" : pathname.startsWith(l.href);
           return (
-            <Link key={l.href} href={`${l.href}${l.href === "/backtests" ? "" : suffix}`} className={active ? "active" : ""}>
+            <Link key={l.href} href={`${l.href}${RUN_FREE.has(l.href) ? "" : suffix}`} className={active ? "active" : ""}>
               {l.label}
             </Link>
           );
         })}
       </nav>
       <div className="spacer" />
-      {pathname.startsWith("/backtests") ? null : (
+      {[...RUN_FREE].some((p) => pathname.startsWith(p)) ? null : (
         <label className="muted" style={{ display: "flex", gap: 8, alignItems: "center" }}>
           Showing
           <select value={run} onChange={(e) => choose(e.target.value)} aria-label="Select paper run">

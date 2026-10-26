@@ -40,6 +40,10 @@ class Settings(BaseSettings):
     trading_strategy: str = "drift_short"
     trading_strategy_params: str = "{}"  # JSON object of strategy parameters
     trading_symbols: str = ""  # comma-separated NSE symbols
+    # "symbols" = trade TRADING_SYMBOLS; "liquid" = the daily pool of every liquid stock on Zerodha's MIS list;
+    # "fno" = the daily pool of F&O stocks on it. Pools are rebuilt before each open and need the screener on
+    # (TRADING_IN_PLAY_TOP > 0).
+    trading_universe: Literal["symbols", "liquid", "fno"] = "symbols"
     trading_timeframe: Literal["3m", "5m", "15m"] = "5m"
     trading_warmup_days: int = Field(default=15, ge=3, le=60)
     # Stocks-in-play screener: 0 = trade every symbol in TRADING_SYMBOLS; N = only the day's top N.
@@ -54,7 +58,17 @@ class Settings(BaseSettings):
     # Data-only market index for the market-gap filter (subscribed and loaded, never traded), e.g. "NIFTY 50".
     trading_market_symbol: str | None = None
     trading_in_play_min_turnover_cr: float | None = None
+    trading_in_play_min_price: float | None = None
+    trading_in_play_max_price: float | None = None
+    trading_in_play_min_sessions: int | None = None
     stale_data_seconds: int = Field(default=90, ge=10)
+    # Breakdown scanner (app.scanner): every liquid MIS stock, scanned every 5 minutes from 09:30.
+    # It uses the TRADING_IN_PLAY_MIN_TURNOVER_CR / _MIN_PRICE / _MAX_PRICE / _MIN_SESSIONS checks for its pool.
+    scanner_min_score: float = Field(default=70, ge=0, le=100)  # bearish score out of 100 (app.scanner.rules)
+    scanner_min_rvol: float = Field(default=1.5, ge=0)  # reported check; the score scales 1x-3x
+    scanner_max_spread_pct: float = Field(default=0.10, gt=0)  # preferred, not required
+    scanner_min_reward_risk: float = Field(default=1.5, gt=0)
+    scanner_opening_range_minutes: int = Field(default=15, ge=5, le=60)
 
     @property
     def trading_symbol_list(self) -> list[str]:

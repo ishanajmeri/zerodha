@@ -28,6 +28,32 @@ def _cmd_sync_instruments(_args) -> None:
     print(sync_instruments(authenticated_client()))
 
 
+def _cmd_build_pool(args) -> None:
+    from app.kite.auth import authenticated_client
+    from app.market.pool import build_liquid_pool, build_pool
+    from app.trading.run import in_play_from_settings
+
+    day = args.date or datetime.now(IST).date()
+    build = build_liquid_pool if args.pool == "liquid" else build_pool
+    selected = build(authenticated_client(), day, in_play_from_settings())
+    print(f"Pool '{args.pool}' for {day}: {len(selected)} stocks")
+    print(",".join(selected))
+
+
+def _symbols(raw: str) -> list[str]:
+    """Comma-separated symbols, or "pool" / "pool:liquid": every stock on the MIS list in the latest
+    stored F&O / liquid pool."""
+    if raw.strip().lower() in ("pool", "pool:fno", "pool:liquid"):
+        from app.market.pool import latest_pool
+
+        found = latest_pool(datetime.now(IST).date(), tradable_only=True, pool=raw.strip().lower()[5:] or "fno")
+        if found is None:
+            print("No stock pool stored yet; run build-pool first", file=sys.stderr)
+            sys.exit(1)
+        return found[1]
+    return [s.strip().upper() for s in raw.split(",") if s.strip()]
+
+
 def _cmd_backfill(args) -> None:
     from app.kite.auth import authenticated_client
     from app.kite.historical import _Throttle, backfill_symbol
@@ -36,7 +62,7 @@ def _cmd_backfill(args) -> None:
     throttle = _Throttle(settings.kite_historical_min_interval_seconds)
     end = args.to or datetime.now(IST).date()
     failed = []
-    for symbol in [s.strip().upper() for s in args.symbols.split(",") if s.strip()]:
+    for symbol in _symbols(args.symbols):
         try:
             r = backfill_symbol(kite, symbol, args.timeframe, args.start, end, throttle=throttle)
             print(f"{symbol} {args.timeframe}: stored={r.stored} requests={r.requests} rejected={r.rejected or 0}")
@@ -77,7 +103,7 @@ def _parse_pairs(pairs: list[str], multi: bool) -> dict:
 def _load(args):
     from app.research.data import load_bars
 
-    symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+    symbols = _symbols(args.symbols)
     if getattr(args, "market_symbol", None) and args.market_symbol not in symbols:
         symbols.append(args.market_symbol)  # data only for the market filter
     end = args.to or datetime.now(IST).date()
@@ -116,7 +142,8 @@ def _in_play(args):
                         min_abs_gap_pct=args.in_play_min_gap, rank_by=args.in_play_rank,
                         max_drift_pct=args.in_play_max_drift, min_signed_gap_pct=args.in_play_min_signed_gap,
                         max_market_gap_pct=args.in_play_max_market_gap, market_symbol=args.market_symbol,
-                        min_turnover_cr=args.in_play_min_turnover)
+                        min_turnover_cr=args.in_play_min_turnover, min_price=args.in_play_min_price,
+                        max_price=args.in_play_max_price, min_sessions=args.in_play_min_sessions)
 
 
 def _cmd_backtest(args) -> None:
@@ -181,12 +208,17 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("migrate", help="apply pending SQL migrations").set_defaults(func=_cmd_migrate)
     sub.add_parser("session", help="show the current Kite session").set_defaults(func=_cmd_session)
     sub.add_parser("sync-instruments", help="refresh the NSE equity master").set_defaults(func=_cmd_sync_instruments)
+    bp = sub.add_parser("build-pool", help="rebuild the daily stock pool (F&O stocks on Zerodha's MIS list)")
+    bp.add_argument("--date", type=date.fromisoformat, help="pool date; defaults to today")
+    bp.add_argument("--pool", choices=["fno", "liquid"], default="fno",
+                    help="fno = F&O stocks (trader); liquid = every liquid MIS stock (scanner)")
+    bp.set_defaults(func=_cmd_build_pool)
     se = sub.add_parser("short-eligible", help="mark symbols as intraday-shortable (from Zerodha's MIS list)")
     se.add_argument("--symbols", required=True)
     se.add_argument("--revoke", action="store_true")
     se.set_defaults(func=_cmd_short_eligible)
     bf = sub.add_parser("backfill", help="download historical candles")
-    bf.add_argument("--symbols", required=True, help="comma-separated NSE symbols")
+    bf.add_argument("--symbols", required=True, help='comma-separated NSE symbols, or "pool"')
     bf.add_argument("--timeframe", choices=sorted(TIMEFRAMES), default="5m")
     bf.add_argument("--from", dest="start", type=date.fromisoformat, required=True)
     bf.add_argument("--to", type=date.fromisoformat, help="inclusive; defaults to today")
@@ -194,7 +226,8 @@ def main(argv: list[str] | None = None) -> None:
 
     def research_args(p):
         p.add_argument("--strategy", required=True)
-        p.add_argument("--symbols", required=True, help="comma-separated NSE symbols")
+        p.add_argument("--symbols", required=True,
+                       help='comma-separated NSE symbols, or "pool" (F&O stocks on the MIS list, latest pool)')
         p.add_argument("--timeframe", choices=sorted(TIMEFRAMES), default="5m")
         p.add_argument("--from", dest="start", type=date.fromisoformat, required=True)
         p.add_argument("--to", type=date.fromisoformat, help="inclusive; defaults to today")
@@ -214,6 +247,9 @@ def main(argv: list[str] | None = None) -> None:
                        help="skip days when the market opened above this gap %% (0 = only when it opened down)")
         p.add_argument("--market-symbol", help='market index for --in-play-max-market-gap, e.g. "NIFTY 50"')
         p.add_argument("--in-play-min-turnover", type=float, help="skip stocks trading less than this (₹ crore/day)")
+        p.add_argument("--in-play-min-price", type=float, help="skip stocks whose previous close is below this (₹)")
+        p.add_argument("--in-play-max-price", type=float, help="skip stocks whose previous close is above this (₹)")
+        p.add_argument("--in-play-min-sessions", type=int, help="skip stocks with fewer sessions of history")
 
     bt = sub.add_parser("backtest", help="backtest one strategy configuration")
     research_args(bt)

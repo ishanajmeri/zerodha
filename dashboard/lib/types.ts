@@ -106,3 +106,29 @@ export type Backtest = {
   start_date: string; end_date: string; initial_capital: string; status: string;
   metrics: Record<string, any>; created_at: string;
 };
+
+type Num = number | string | null;
+
+export type ScanChecks = {
+  below_prev_close: boolean; below_vwap: boolean; rvol: boolean; broke_or_low: boolean;
+  closed_below_support: boolean; reward_risk: boolean; score: boolean; spread_ok: boolean | null;
+};
+
+export type ScanPoints = {
+  vwap_prev_close: number; breakdown: number; rvol: number; sector_market: number; spread_liquidity: number;
+};
+
+export type ScanRow = {
+  scan_at: string; symbol: string; passed: boolean; fresh: boolean; price: Num; prev_close: Num; vwap: Num;
+  rvol: Num; or_high: Num; or_low: Num; spread_pct: Num; stop: Num; target: Num; reward_risk: Num;
+  score: Num; points: ScanPoints | null; qty: number | null; industry: string | null; sector_chg_pct: Num;
+  market_chg_pct: Num; turnover_cr: Num; checks: ScanChecks;
+};
+
+export type ScanLatest = {
+  scan_at: string | null; stocks: number; hits: number; rows: ScanRow[];
+  status: { status: string; detail: Record<string, any>; updated_at: string } | null;
+  rules: { min_score: number; min_rvol: number; max_spread_pct: number; min_reward_risk: number; opening_range_minutes: number };
+};
+
+export type ScanHit = ScanRow & { first_at: string; last_at: string; scans: number };

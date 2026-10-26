@@ -67,6 +67,7 @@ def session_context(df: pd.DataFrame, rvol_sessions: int = 20, range_sessions: i
                                    the close of its last bar before `drift_exit`, over the previous
                                    `drift_sessions` sessions (stocks that keep falling during market hours)
     turnover_cr                    average daily traded value (close x volume) in ₹ crore, previous 20 sessions
+    sessions_before                number of earlier sessions in the data (history available for the screens)
     """
     sd = df["session_date"]
     bar_index = df.groupby(sd).cumcount()
@@ -93,6 +94,7 @@ def session_context(df: pd.DataFrame, rvol_sessions: int = 20, range_sessions: i
     out["drift_pct"] = sd.map(drift)
     value = (df["close"] * df["volume"]).groupby(sd).sum() / 1e7
     out["turnover_cr"] = sd.map(value.rolling(20, min_periods=5).mean().shift())
+    out["sessions_before"] = sd.map(pd.Series(range(len(daily)), index=daily.index))
     return out
 
 

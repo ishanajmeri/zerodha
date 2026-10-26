@@ -32,7 +32,8 @@ from app.trading.risk import RiskConfig, entry_block_reason, position_size
 
 log = logging.getLogger(__name__)
 
-HISTORY_BARS = 2000  # ~26 sessions of 5m bars: enough for every indicator (incl. 20-session drift) to settle
+HISTORY_BARS = 2400  # ~32 sessions of 5m bars: every indicator (incl. 20-session drift) settles, and
+# the screen's 25-session history check (min_sessions) can pass
 
 
 @dataclass
@@ -104,6 +105,9 @@ class PaperSession:
         self.costs = costs or CostModel()
         self.allow_shorts = allow_shorts
         self.in_play = in_play
+        # Set while missed bars are being back-filled after a mid-session start.
+        self.hold_selection = False
+        self.latest_features: dict[str, pd.DataFrame] = {}  # last bar's features per symbol
         self.selection: dict[date, set[str]] = {}
         self.awaiting_selection: list[tuple] = []
         self.history: dict[str, list[dict]] = {s: [] for s in instruments}
@@ -171,7 +175,9 @@ class PaperSession:
         if pos is not None:
             self._manage(pos, price, ts)
 
-    def on_bar(self, bar: Bar) -> None:
+    def on_bar(self, bar: Bar, actionable: bool = True) -> None:
+        """`actionable=False` adds a back-filled bar to history and strategy state without acting
+        on its signal: by the time it is fetched, its entry moment has passed."""
         if bar.symbol not in self.instruments:
             return
         session_date = bar.ts.date()
@@ -179,14 +185,18 @@ class PaperSession:
         rows.append({"ts": bar.ts, "session_date": session_date, "open": bar.open, "high": bar.high,
                      "low": bar.low, "close": bar.close, "volume": bar.volume})
         del rows[:-HISTORY_BARS]
+        if self.in_play is not None and session_date in self.selection and \
+                bar.symbol not in self.selection[session_date] and bar.symbol not in self.open:
+            return  # not in play today: keep its history for the next screen, skip the indicator work
         frame = add_features(pd.DataFrame(rows).assign(symbol=bar.symbol), **self.strategy.feature_params())
+        self.latest_features[bar.symbol] = frame.tail(1)
         row = next(frame.tail(1).itertuples(index=False))
         state = self.session_state.setdefault((bar.symbol, session_date), {})
         pos = self.open.get(bar.symbol)
         if pos is not None:
             self._strategy_manage(pos, row, state, bar.ts + timedelta(minutes=self.minutes))
         sig = self.strategy.on_bar(row, state)
-        if sig is None:
+        if sig is None or not actionable:
             return
         if self.in_play is not None:
             if row.bar_index < self.in_play.select_bar - 1:
@@ -259,11 +269,18 @@ class PaperSession:
     def _maybe_select(self, now: datetime) -> None:
         day = now.date()
         open_ = datetime.combine(day, SESSION_OPEN, IST)
-        if day in self.selection or now < open_ + timedelta(minutes=self.minutes * self.in_play.select_bar):
+        if self.hold_selection or day in self.selection or \
+                now < open_ + timedelta(minutes=self.minutes * self.in_play.select_bar):
             return
         rows = []
         for sym, hist in self.history.items():
             if not hist or hist[-1]["session_date"] != day:
+                continue
+            # on_bar just computed the selection bar's features; with hundreds of stocks, don't redo them.
+            cached = self.latest_features.get(sym)
+            if cached is not None and cached["session_date"].iloc[0] == day and \
+                    cached["bar_index"].iloc[0] == self.in_play.select_bar - 1:
+                rows.append(cached)
                 continue
             frame = add_features(pd.DataFrame(hist).assign(symbol=sym), **self.strategy.feature_params())
             today = frame[(frame["session_date"] == day) & (frame["bar_index"] == self.in_play.select_bar - 1)]

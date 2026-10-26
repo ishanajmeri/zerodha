@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from kiteconnect import exceptions as kite_exc
 
 from app.api_paper import router as dashboard_router
+from app.api_scanner import router as scanner_router
 from app.config import settings
 from app.db import connect
 from app.kite import auth
@@ -32,6 +33,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.include_router(dashboard_router)
+app.include_router(scanner_router)
 
 
 @app.get("/health", tags=["operations"])
