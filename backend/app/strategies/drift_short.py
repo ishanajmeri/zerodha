@@ -26,6 +26,8 @@ class DriftShort(Strategy):
         "stop_pct": 2.0,
         "structure_buffer_pct": 0.1,
         "min_stop_pct": 1.0,
+        # take profit at target_r × the initial risk; None = hold to FORCE_EXIT_BY.
+        "target_r": None,
     }
 
     def on_bar(self, bar, state):
@@ -41,4 +43,4 @@ class DriftShort(Strategy):
         # Score: the steadier the past drift down, the higher. When several entries fill on the same candle
         # and only some trade slots are left, the highest score is taken first.
         score = 0.0 if drift is None or math.isnan(drift) else -float(drift)
-        return Signal("short", stop, None, score, {"drift_pct": drift}, limit_price=limit)
+        return Signal("short", stop, p["target_r"], score, {"drift_pct": drift}, limit_price=limit)

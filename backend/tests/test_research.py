@@ -168,6 +168,13 @@ def test_drift_short_enters_at_second_bar_with_stop_above():
     assert t.exit_reason == "time_exit" and t.exit_time.time() == time(14, 50)
 
 
+def test_drift_short_takes_profit_at_target_r():
+    bars = flat(2) + [(99, 99.2, 95.5, 96)] + flat(72, 96)
+    res = run_backtest(make_bars("X", bars), build_strategy("drift_short", stop_pct=2.0, target_r=2.0), RISK, NO_SLIP)
+    (t,) = res.trades
+    assert t.exit_reason == "target" and t.exit_price == pytest.approx(96.0)  # 100 - 2 x ₹2 risk
+
+
 def test_unknown_parameter_rejected():
     with pytest.raises(ValueError):
         build_strategy("drift_short", nope=1)
