@@ -194,6 +194,21 @@ def test_session_context_is_causal():
     pd.testing.assert_frame_equal(full[cols].iloc[:cut].reset_index(drop=True), partial[cols].reset_index(drop=True))
 
 
+def test_session_features_match_add_features():
+    from app.research.indicators import next_session_context, session_features
+
+    bars = random_walk("X", date(2026, 8, 3), date(2026, 9, 10), seed=5)
+    short_day = bars["session_date"].unique()[-4]  # a short session: some bar indexes have fewer samples
+    bars = bars.drop(bars.index[bars["session_date"] == short_day][-20:]).reset_index(drop=True)
+    last = bars["session_date"].iloc[-1]
+    want = add_features(bars)
+    want = want[want["session_date"] == last].reset_index(drop=True)
+    got = session_features(bars[bars["session_date"] == last], next_session_context(bars[bars["session_date"] < last]))
+    cols = ["bar_index", "prev_close", "prev_high", "prev_low", "gap_pct", "range_pct", "day_high", "day_low", "rvol",
+            "drift_pct", "turnover_cr", "sessions_before"]
+    pd.testing.assert_frame_equal(got[cols], want[cols], check_dtype=False)
+
+
 def test_gap_and_prev_day_levels():
     d1, d2 = date(2026, 10, 5), date(2026, 10, 6)
     bars = pd.concat([make_bars("X", flat(75, 100.0), d1), make_bars("X", flat(75, 103.0), d2)], ignore_index=True)

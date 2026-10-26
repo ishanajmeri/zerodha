@@ -73,28 +73,80 @@ def session_context(df: pd.DataFrame, rvol_sessions: int = 20, range_sessions: i
     bar_index = df.groupby(sd).cumcount()
     daily = df.groupby(sd, sort=True).agg(open=("open", "first"), high=("high", "max"), low=("low", "min"),
                                           close=("close", "last"))
-    prev = daily.shift()
-    rng = ((daily["high"] - daily["low"]) / daily["close"]).rolling(range_sessions, min_periods=5).mean().shift()
+    prev = _daily_stats(df, daily, range_sessions, drift_sessions, drift_exit).shift()
     out = pd.DataFrame(index=df.index)
-    out["prev_close"] = sd.map(prev["close"])
-    out["prev_high"] = sd.map(prev["high"])
-    out["prev_low"] = sd.map(prev["low"])
-    out["gap_pct"] = sd.map(daily["open"] / prev["close"] - 1) * 100
-    out["range_pct"] = sd.map(rng) * 100
+    out["prev_close"] = sd.map(prev["prev_close"])
+    out["prev_high"] = sd.map(prev["prev_high"])
+    out["prev_low"] = sd.map(prev["prev_low"])
+    out["gap_pct"] = sd.map(daily["open"] / prev["prev_close"] - 1) * 100
+    out["range_pct"] = sd.map(prev["range_pct"])
     out["day_high"] = df["high"].groupby(sd).cummax()
     out["day_low"] = df["low"].groupby(sd).cummin()
     cum = df["volume"].groupby(sd).cumsum()
     # Same bar of earlier sessions; groupby keeps chronological order within each bar index.
     base = cum.groupby(bar_index).transform(lambda s: s.shift().rolling(rvol_sessions, min_periods=5).mean())
     out["rvol"] = cum / base.replace(0, np.nan)
+    out["drift_pct"] = sd.map(prev["drift_pct"])
+    out["turnover_cr"] = sd.map(prev["turnover_cr"])
+    out["sessions_before"] = sd.map(pd.Series(range(len(daily)), index=daily.index))
+    return out
+
+
+def _daily_stats(df: pd.DataFrame, daily: pd.DataFrame, range_sessions: int, drift_sessions: int,
+                 drift_exit: time) -> pd.DataFrame:
+    """Per session (rows of `daily`), the context it hands the next session; session_context shifts it by one."""
+    sd = df["session_date"]
+    bar_index = df.groupby(sd).cumcount()
+    out = pd.DataFrame(index=daily.index)
+    out["prev_close"] = daily["close"]
+    out["prev_high"] = daily["high"]
+    out["prev_low"] = daily["low"]
+    rng = (daily["high"] - daily["low"]) / daily["close"]
+    out["range_pct"] = rng.rolling(range_sessions, min_periods=5).mean() * 100
     entry = df["open"].where(bar_index == 1).groupby(sd).first()
     before_exit = df["close"].where(df["ts"].dt.time < drift_exit) if "ts" in df else df["close"]
     exit_ = before_exit.groupby(sd).last()
-    drift = ((exit_ / entry - 1) * 100).rolling(drift_sessions, min_periods=max(5, drift_sessions // 2)).mean().shift()
-    out["drift_pct"] = sd.map(drift)
+    drift = (exit_ / entry - 1) * 100
+    out["drift_pct"] = drift.rolling(drift_sessions, min_periods=max(5, drift_sessions // 2)).mean()
     value = (df["close"] * df["volume"]).groupby(sd).sum() / 1e7
-    out["turnover_cr"] = sd.map(value.rolling(20, min_periods=5).mean().shift())
-    out["sessions_before"] = sd.map(pd.Series(range(len(daily)), index=daily.index))
+    out["turnover_cr"] = value.rolling(20, min_periods=5).mean()
+    return out
+
+
+CONTEXT_COLUMNS = ("prev_close", "prev_high", "prev_low", "range_pct", "drift_pct", "turnover_cr")
+
+
+def next_session_context(df: pd.DataFrame, rvol_sessions: int = 20, range_sessions: int = 14,
+                         drift_sessions: int = 20, drift_exit: time = time(14, 50)) -> dict:
+    """What session_context gives the session after the last one in `df`, all known before it opens:
+    the CONTEXT_COLUMNS, sessions_before, and rvol_base (bar index -> average cumulative volume by that
+    bar over the last `rvol_sessions` sessions)."""
+    if df.empty:
+        return {**dict.fromkeys(CONTEXT_COLUMNS, np.nan), "sessions_before": 0, "rvol_base": {}}
+    sd = df["session_date"]
+    daily = df.groupby(sd, sort=True).agg(high=("high", "max"), low=("low", "min"), close=("close", "last"))
+    last = _daily_stats(df, daily, range_sessions, drift_sessions, drift_exit).iloc[-1]
+    bar_index = df.groupby(sd).cumcount()
+    cum = df["volume"].groupby(sd).cumsum()
+    recent = cum.groupby(bar_index).cumcount(ascending=False) < rvol_sessions
+    stats = cum[recent].groupby(bar_index[recent]).agg(["mean", "count"])
+    base = stats["mean"].where(stats["count"] >= 5).dropna()
+    return {**{k: float(last[k]) for k in CONTEXT_COLUMNS}, "sessions_before": len(daily),
+            "rvol_base": base.to_dict()}
+
+
+def session_features(today: pd.DataFrame, ctx: dict) -> pd.DataFrame:
+    """bar_index and session_context's columns for one symbol's bars of a single session, given that
+    session's next_session_context: no indicators, no pass over earlier sessions."""
+    out = today.reset_index(drop=True)
+    out["bar_index"] = np.arange(len(out))
+    for k in CONTEXT_COLUMNS:
+        out[k] = ctx[k]
+    out["gap_pct"] = (out["open"].iloc[0] / ctx["prev_close"] - 1) * 100 if len(out) else np.nan
+    out["day_high"] = out["high"].cummax()
+    out["day_low"] = out["low"].cummin()
+    out["rvol"] = out["volume"].cumsum() / out["bar_index"].map(ctx["rvol_base"]).replace(0, np.nan)
+    out["sessions_before"] = ctx["sessions_before"]
     return out
 
 

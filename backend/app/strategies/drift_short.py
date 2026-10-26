@@ -14,6 +14,7 @@ class DriftShort(Strategy):
 
     key = "drift_short"
     version = "3"
+    uses_indicators = False
     defaults = {
         # entry "limit": sell limit at the first bar's close, valid for the next bar only (no chase);
         # "market": sell at the next bar's open.

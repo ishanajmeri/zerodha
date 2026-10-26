@@ -45,6 +45,9 @@ class Strategy(ABC):
     key: ClassVar[str]
     version: ClassVar[str]
     defaults: ClassVar[dict[str, Any]]
+    # False: bars carry only OHLCV, bar_index and the session context (gap, drift, rvol, ...), so the
+    # paper session can skip the EMA/RSI/ATR/VWAP/opening-range pass over the full history on every bar.
+    uses_indicators: ClassVar[bool] = True
 
     def __init__(self, **params: Any):
         unknown = set(params) - set(self.defaults)

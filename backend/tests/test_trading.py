@@ -284,6 +284,30 @@ def test_in_play_selection_gates_signals_until_all_bars_are_in():
     assert any(e["rule"] == "in_play_selection" and "X" in e["message"] for e in store.risk_events)
 
 
+def test_drift_short_selects_without_the_indicator_pass(monkeypatch):
+    import app.trading.session as session_mod
+    from app.research.universe import InPlayFilter
+    from app.strategies import build_strategy
+
+    def no_indicators(*a, **k):
+        raise AssertionError("drift_short doesn't need add_features")
+
+    monkeypatch.setattr(session_mod, "add_features", no_indicators)
+    store = MemoryStore()
+    instruments = {s: Instrument(s, i + 1, short_eligible=True) for i, s in enumerate(("X", "Y"))}
+    sess = PaperSession(build_strategy("drift_short"), instruments, RiskConfig(allow_shorts=True),
+                        OrderManager(PaperExecutor(NO_SLIP), store), store, "5m", NO_SLIP,
+                        history=_history(("X", "Y"), days=12), allow_shorts=True,
+                        in_play=InPlayFilter(top_n=1, min_rvol=2.0, rank_by="drift"))
+    sess.prime_session(DAY)
+    assert set(sess.day_context) == {("X", DAY), ("Y", DAY)}
+    feed_bar(sess, "X", at(9, 15), 100, 100.5, 99.8, 100.3, v=8000)
+    feed_bar(sess, "Y", at(9, 15), 100, 100.5, 99.8, 100.3, v=1000)
+    sess.on_clock(at(9, 20, 5))
+    assert sess.selection[DAY] == {"X"} and list(sess.pending) == ["X"]
+    assert sess.pending["X"].limit == 100.3
+
+
 def test_session_applies_strategy_trailing_stop():
     class Trail(Scripted):
         def manage(self, bar, position, state):

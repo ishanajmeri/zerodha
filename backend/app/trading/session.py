@@ -23,7 +23,7 @@ import pandas as pd
 
 from app.market.calendar import IST, SESSION_OPEN
 from app.research.costs import CostModel
-from app.research.indicators import add_features
+from app.research.indicators import add_features, next_session_context, session_features
 from app.research.universe import InPlayFilter, candidates
 from app.strategies.base import EXIT, PositionView, Strategy
 from app.trading.candles import Bar
@@ -117,6 +117,7 @@ class PaperSession:
                     cols = ["ts", "session_date", "open", "high", "low", "close", "volume"]
                     self.history[sym] = g[cols].to_dict("records")[-HISTORY_BARS:]
         self.session_state: dict[tuple[str, date], dict] = {}
+        self.day_context: dict[tuple[str, date], dict] = {}  # next_session_context, for strategies without indicators
         self.open: dict[str, OpenPosition] = {}
         self.pending: dict[str, PendingEntry] = {}
         self.day_trades: Counter = Counter()
@@ -149,15 +150,35 @@ class PaperSession:
         self.day_net[today] = state["net"]
 
     def prime_session(self, day: date) -> None:
-        """After a mid-day restart, replay today's completed bars through the strategy so its
-        per-session state (e.g. 'already traded the breakout') is rebuilt. Signals are discarded."""
+        """Before the open, work out each symbol's session context (drift, turnover, ...) so the first bars
+        don't have to. After a mid-day restart, also replay today's completed bars through the strategy so
+        its per-session state (e.g. 'already traded the breakout') is rebuilt. Signals are discarded."""
         for sym, rows in self.history.items():
+            if not self.strategy.uses_indicators:
+                self._context(sym, day)
             if not rows or rows[-1]["session_date"] != day:
                 continue
-            frame = add_features(pd.DataFrame(rows).assign(symbol=sym), **self.strategy.feature_params())
             state = self.session_state.setdefault((sym, day), {})
-            for row in frame[frame["session_date"] == day].itertuples(index=False):
+            for row in self._session_features(sym, day).itertuples(index=False):
                 self.strategy.on_bar(row, state)
+
+    def _context(self, sym: str, day: date) -> dict:
+        key = (sym, day)
+        if key not in self.day_context:
+            prior = [r for r in self.history[sym] if r["session_date"] < day]
+            self.day_context[key] = next_session_context(pd.DataFrame(prior))
+        return self.day_context[key]
+
+    def _session_features(self, sym: str, day: date) -> pd.DataFrame:
+        """Featured bars of `day` for one symbol, from its history."""
+        rows = self.history[sym]
+        if self.strategy.uses_indicators:
+            frame = add_features(pd.DataFrame(rows).assign(symbol=sym), **self.strategy.feature_params())
+            return frame[frame["session_date"] == day]
+        start = len(rows)
+        while start and rows[start - 1]["session_date"] == day:
+            start -= 1
+        return session_features(pd.DataFrame(rows[start:]).assign(symbol=sym), self._context(sym, day))
 
     # --- market data ----------------------------------------------------------
     def on_tick(self, symbol: str, price: float, ts: datetime) -> None:
@@ -188,9 +209,9 @@ class PaperSession:
         if self.in_play is not None and session_date in self.selection and \
                 bar.symbol not in self.selection[session_date] and bar.symbol not in self.open:
             return  # not in play today: keep its history for the next screen, skip the indicator work
-        frame = add_features(pd.DataFrame(rows).assign(symbol=bar.symbol), **self.strategy.feature_params())
-        self.latest_features[bar.symbol] = frame.tail(1)
-        row = next(frame.tail(1).itertuples(index=False))
+        last = self._session_features(bar.symbol, session_date).tail(1)
+        self.latest_features[bar.symbol] = last
+        row = next(last.itertuples(index=False))
         state = self.session_state.setdefault((bar.symbol, session_date), {})
         pos = self.open.get(bar.symbol)
         if pos is not None:
@@ -282,9 +303,8 @@ class PaperSession:
                     cached["bar_index"].iloc[0] == self.in_play.select_bar - 1:
                 rows.append(cached)
                 continue
-            frame = add_features(pd.DataFrame(hist).assign(symbol=sym), **self.strategy.feature_params())
-            today = frame[(frame["session_date"] == day) & (frame["bar_index"] == self.in_play.select_bar - 1)]
-            rows.append(today)
+            today = self._session_features(sym, day)
+            rows.append(today[today["bar_index"] == self.in_play.select_bar - 1])
         picked: list[str] = []
         if rows:
             cand = pd.concat(rows, ignore_index=True)
