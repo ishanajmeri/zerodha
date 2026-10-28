@@ -368,3 +368,29 @@ def test_backfilled_bars_build_history_without_trading():
     sess.on_bar(Bar("X", at(9, 30), 100, 100.5, 99.8, 100, 1000), actionable=False)
     assert not sess.pending and not store.signals
     assert sess.history["X"][-1]["ts"] == at(9, 30)
+
+
+def test_live_loop_builds_the_pool_overnight(monkeypatch):
+    from app.trading import run
+
+    clock = [datetime(2026, 10, 23, 16, 0, tzinfo=IST)]  # Friday, after the close
+    sleeps, built = [], []
+
+    def sleep_until(target, status="sleeping", **_):
+        sleeps.append((target, status))
+        clock[0] = target
+
+    def live_day(day):
+        raise run.Stop
+
+    monkeypatch.setattr(run.settings, "trading_universe", "liquid")
+    monkeypatch.setattr(run, "now_ist", lambda: clock[0])
+    monkeypatch.setattr(run, "_sleep_until", sleep_until)
+    monkeypatch.setattr(run, "build_pool_overnight", lambda day: built.append((day, clock[0].time())))
+    monkeypatch.setattr(run, "run_live_day", live_day)
+    with pytest.raises(run.Stop):
+        run.run_live_forever()
+    monday = date(2026, 10, 26)
+    assert built == [(monday, run.NIGHT_POOL_AT)]
+    assert sleeps == [(datetime.combine(monday, run.NIGHT_POOL_AT, IST), "market_closed"),
+                      (datetime.combine(monday, run.POOL_START, IST), "before_open")]

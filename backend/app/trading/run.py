@@ -34,6 +34,9 @@ log = logging.getLogger("trader")
 
 PRE_OPEN_START = time(8, 55)
 POOL_START = time(8, 30)  # with a stock pool: building the pool takes ~15 minutes of Kite requests
+# Kite logins stay valid until 06:00 the next morning, so the previous day's login can build the day's
+# pool overnight; POOL_START then only rebuilds it if that failed.
+NIGHT_POOL_AT = time(2, 30)
 LOOP_END = time(15, 31)
 HEARTBEAT_SECONDS = 10
 SUSPEND_GAP = timedelta(seconds=20)  # a loop pass normally takes well under a second
@@ -353,7 +356,32 @@ def run_live_day(day: date) -> None:
         store.finish_run(final)
 
 
+def build_pool_overnight(day: date) -> None:
+    """Build `day`'s stock pool ahead of the session with a still-valid Kite login. Failures only log:
+    the morning start rebuilds the pool if it isn't there."""
+    from app.kite.auth import LoginError, authenticated_client
+    from app.market.pool import build_pool, latest_pool
+
+    found = latest_pool(day)
+    if found is not None and found[0] == day and found[1]:
+        return
+    try:
+        kite = authenticated_client()
+    except LoginError:
+        log.warning("No Kite session for the overnight pool build; it will be built at %s", POOL_START)
+        return
+    report("building_pool", day=day)
+    try:
+        build_pool(kite, day, in_play_from_settings())
+    except Exception:  # noqa: BLE001 - the morning start retries
+        log.exception("Overnight stock pool build failed; it will be retried at %s", POOL_START)
+
+
 def run_live_forever() -> None:
+    pool_universe = settings.trading_universe != "symbols"
+    start = POOL_START if pool_universe else PRE_OPEN_START
+    wake = NIGHT_POOL_AT if pool_universe else start
+    night_built: date | None = None
     while not _stop_requested:
         now = now_ist()
         today = now.date()
@@ -361,13 +389,17 @@ def run_live_forever() -> None:
             nxt = today + timedelta(days=1)
             while not is_trading_day(nxt):
                 nxt += timedelta(days=1)
-            start = PRE_OPEN_START if settings.trading_universe == "symbols" else POOL_START
-            log.info("Market closed; sleeping until %s %s", nxt, start)
-            _sleep_until(datetime.combine(nxt, start, IST), "market_closed")
+            log.info("Market closed; sleeping until %s %s", nxt, wake)
+            _sleep_until(datetime.combine(nxt, wake, IST), "market_closed")
             continue
-        start = PRE_OPEN_START if settings.trading_universe == "symbols" else POOL_START
         if now.time() < start:
-            _sleep_until(datetime.combine(today, start, IST), "before_open")
+            if now.time() < wake:
+                _sleep_until(datetime.combine(today, wake, IST), "market_closed")
+            elif pool_universe and night_built != today:
+                night_built = today
+                build_pool_overnight(today)
+            else:
+                _sleep_until(datetime.combine(today, start, IST), "before_open")
             continue
         log.info("Starting paper trading for %s", today)
         run_live_day(today)

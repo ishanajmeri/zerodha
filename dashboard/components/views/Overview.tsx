@@ -12,6 +12,7 @@ const PROCESS: Record<string, { tone: StatusTone; label: string }> = {
   warming_up: { tone: "good", label: "Warming up" },
   before_open: { tone: "idle", label: "Waiting for market open" },
   market_closed: { tone: "idle", label: "Sleeping, market closed" },
+  building_pool: { tone: "good", label: "Building the stock pool" },
   waiting_for_login: { tone: "warning", label: "Waiting for Kite login" },
   stopped: { tone: "warning", label: "Stopped" },
   crashed: { tone: "critical", label: "Crashed" },
