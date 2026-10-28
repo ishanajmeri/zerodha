@@ -34,6 +34,9 @@ log = logging.getLogger(__name__)
 
 HISTORY_BARS = 2400  # ~32 sessions of 5m bars: every indicator (incl. 20-session drift) settles, and
 # the screen's 25-session history check (min_sessions) can pass
+# Select only once every symbol's selection bar has closed: live bars close BarBuilder's grace (2s) after
+# the bucket ends, and the flush that closes them runs just before on_clock.
+SELECT_DELAY = timedelta(seconds=3)
 
 
 @dataclass
@@ -291,7 +294,7 @@ class PaperSession:
         day = now.date()
         open_ = datetime.combine(day, SESSION_OPEN, IST)
         if self.hold_selection or day in self.selection or \
-                now < open_ + timedelta(minutes=self.minutes * self.in_play.select_bar):
+                now < open_ + timedelta(minutes=self.minutes * self.in_play.select_bar) + SELECT_DELAY:
             return
         rows = []
         for sym, hist in self.history.items():

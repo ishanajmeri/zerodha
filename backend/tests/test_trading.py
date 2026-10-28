@@ -276,9 +276,11 @@ def test_in_play_selection_gates_signals_until_all_bars_are_in():
     sess = PaperSession(Scripted(at=sigs), instruments, risk, OrderManager(PaperExecutor(NO_SLIP), store), store,
                         "5m", NO_SLIP, history=_history(("X", "Y")),
                         in_play=InPlayFilter(top_n=1, select_bar=1, min_rvol=1.5))
+    feed_bar(sess, "Y", at(9, 15), 100, 100.5, 99.8, 100.3, v=1000)
+    sess.on_clock(at(9, 20))  # X's bar is still inside BarBuilder's grace period: too early to select
+    assert not sess.selection
     feed_bar(sess, "X", at(9, 15), 100, 100.5, 99.8, 100.3, v=8000)  # 8x normal opening volume
     assert not sess.pending  # waits for the selection
-    feed_bar(sess, "Y", at(9, 15), 100, 100.5, 99.8, 100.3, v=1000)
     sess.on_clock(at(9, 20, 5))
     assert list(sess.pending) == ["X"]
     assert any(e["rule"] == "in_play_selection" and "X" in e["message"] for e in store.risk_events)
