@@ -7,7 +7,8 @@ Execution assumptions (conservative on purpose):
   the stop, then is capped by available capital (capital x leverage).
 - If one bar touches both stop and target, the stop is assumed to have hit first.
 - A stop that gaps fills at the (worse) open; targets fill at the target price.
-- Positions are closed at the open of the first bar at/after FORCE_EXIT_BY.
+- Positions are closed at the open of the first bar at/after FORCE_EXIT_BY, or, when the session has no
+  such bar, at the close of the position's last bar of the session.
 - Strategy.manage runs on each bar close of an open position; a tighter stop applies from
   the next bar, and EXIT closes at the next bar's open.
 - With an InPlayFilter, only the day's selected symbols trade, and only from the selection bar on.
@@ -127,8 +128,19 @@ class _Engine:
         self.day_net: Counter = Counter()
         self.last_bar: dict[str, Any] = {}
         self.skipped: Counter = Counter()
+        self.day: date | None = None
 
     def step(self, ts: datetime, rows: list) -> None:
+        day = rows[0].session_date
+        if self.day is not None and day != self.day:
+            # Intraday only: anything still open when a new session starts is closed at its last bar's close.
+            # Happens when a session has no bar at/after FORCE_EXIT_BY (Kite candles end at 15:15 since Aug 2026),
+            # and must happen before this session's entries: a stale position would block them.
+            for t in [t for t in self.open.values() if t.session_date < day]:
+                bar = self.last_bar[t.symbol]
+                side = "sell" if t.side == "long" else "buy"
+                self._close(t, bar.ts, self.costs.slipped(side, bar.close), "session_end", side, bar.close)
+        self.day = day
         for bar in rows:
             pos = self.open.get(bar.symbol)
             if pos and pos.session_date != bar.session_date:

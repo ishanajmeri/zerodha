@@ -396,3 +396,262 @@ def test_live_loop_builds_the_pool_overnight(monkeypatch):
     assert built == [(monday, run.NIGHT_POOL_AT)]
     assert sleeps == [(datetime.combine(monday, run.NIGHT_POOL_AT, IST), "market_closed"),
                       (datetime.combine(monday, run.POOL_START, IST), "before_open")]
+
+
+def test_pool_filter_uses_pool_settings_over_the_screeners(monkeypatch):
+    from app.trading import run
+
+    monkeypatch.setattr(run.settings, "trading_in_play_min_turnover_cr", 100.0)
+    monkeypatch.setattr(run.settings, "trading_in_play_max_price", 5000.0)
+    monkeypatch.setattr(run.settings, "pool_max_price", 20000.0)
+    monkeypatch.setattr(run.settings, "pool_min_turnover_cr", None)
+    flt = run.pool_filter_from_settings()
+    assert flt.max_price == 20000.0  # POOL_MAX_PRICE
+    assert flt.min_turnover_cr == 100.0  # unset POOL_ setting: the screener's own
+
+
+def test_trader_that_does_not_build_the_pool_waits_for_it(monkeypatch):
+    from app.market import pool
+    from app.trading import run
+
+    day = date(2026, 10, 30)
+    clock = [datetime(2026, 10, 30, 8, 30, tzinfo=IST)]
+    stored = {"pool": None}
+    statuses = []
+
+    def sleep_until(target, status="sleeping", **_):
+        statuses.append(status)
+        clock[0] = target
+        if clock[0].time() >= time(8, 45):
+            stored["pool"] = (day, ["AAA", "BBB"])  # the pool builder finished
+
+    monkeypatch.setattr(run.settings, "trading_universe", "liquid")
+    monkeypatch.setattr(run.settings, "trading_in_play_top", 1)
+    monkeypatch.setattr(run.settings, "trading_builds_pool", False)
+    monkeypatch.setattr(run, "now_ist", lambda: clock[0])
+    monkeypatch.setattr(run, "_sleep_until", sleep_until)
+    monkeypatch.setattr(pool, "latest_pool", lambda d: stored["pool"] or (date(2026, 10, 29), ["OLD"]))
+    monkeypatch.setattr(pool, "build_pool", lambda *a, **k: pytest.fail("only the pool builder builds the pool"))
+    assert run.trading_symbols(day, kite=object()) == ["AAA", "BBB"]
+    assert set(statuses) == {"waiting_for_pool"}
+
+
+def test_trader_that_does_not_build_the_pool_falls_back_after_0910(monkeypatch):
+    from app.market import pool
+    from app.trading import run
+
+    clock = [datetime(2026, 10, 30, 9, 9, 50, tzinfo=IST)]
+
+    def sleep_until(target, status="sleeping", **_):
+        clock[0] = target
+
+    monkeypatch.setattr(run.settings, "trading_universe", "liquid")
+    monkeypatch.setattr(run.settings, "trading_in_play_top", 1)
+    monkeypatch.setattr(run.settings, "trading_builds_pool", False)
+    monkeypatch.setattr(run, "now_ist", lambda: clock[0])
+    monkeypatch.setattr(run, "_sleep_until", sleep_until)
+    monkeypatch.setattr(pool, "latest_pool", lambda d: (date(2026, 10, 29), ["OLD"]))
+    assert run.trading_symbols(date(2026, 10, 30), kite=object()) == ["OLD"]
+
+
+def test_trader_that_does_not_build_the_pool_skips_the_overnight_build(monkeypatch):
+    from app.trading import run
+
+    clock = [datetime(2026, 10, 23, 16, 0, tzinfo=IST)]
+    built = []
+
+    def sleep_until(target, status="sleeping", **_):
+        clock[0] = target
+
+    def live_day(day):
+        raise run.Stop
+
+    monkeypatch.setattr(run.settings, "trading_universe", "liquid")
+    monkeypatch.setattr(run.settings, "trading_builds_pool", False)
+    monkeypatch.setattr(run, "now_ist", lambda: clock[0])
+    monkeypatch.setattr(run, "_sleep_until", sleep_until)
+    monkeypatch.setattr(run, "build_pool_overnight", lambda day: built.append(day))
+    monkeypatch.setattr(run, "run_live_day", live_day)
+    with pytest.raises(run.Stop):
+        run.run_live_forever()
+    assert built == []
+
+
+def test_none_in_the_environment_switches_a_filter_off(monkeypatch):
+    from app.config import Settings
+
+    monkeypatch.setenv("TRADING_IN_PLAY_MAX_DRIFT_PCT", "none")
+    monkeypatch.setenv("TRADER_NAME", "trader-noise")
+    s = Settings(_env_file=None)
+    assert s.trading_in_play_max_drift_pct is None and s.trader_name == "trader-noise"
+
+
+class _CatchUpSession:
+    def __init__(self, symbols, picked=None, open_=(), market=None):
+        from app.research.universe import InPlayFilter
+
+        self.instruments = {s: object() for s in symbols}
+        self.in_play = InPlayFilter(market_symbol=market) if picked is not None else None
+        self.selection = {} if picked is None else {date(2026, 10, 29): set(picked)}
+        self.open = {s: object() for s in open_}
+        self.history, self.timeframe, self.minutes, self.fed = {}, "5m", 5, []
+
+    def on_bar(self, bar, actionable=True):
+        self.fed.append(bar.symbol)
+
+
+def _stored_bars(symbols, day, upto):
+    rows = []
+    for s in symbols:
+        ts = datetime.combine(day, time(9, 15), IST)
+        while ts <= upto:
+            rows.append({"symbol": s, "ts": pd.Timestamp(ts), "session_date": day, "open": 1.0, "high": 1.0,
+                         "low": 1.0, "close": 1.0, "volume": 1})
+            ts += timedelta(minutes=5)
+    return pd.DataFrame(rows, columns=["symbol", "ts", "session_date", "open", "high", "low", "close", "volume"])
+
+
+def _patch_catch_up(monkeypatch, stored_syms, day, last):
+    from app.kite import historical
+    from app.trading import run
+
+    store = {"syms": set(stored_syms)}
+    calls = []
+
+    def backfill(kite, sym, tf, start, end, throttle=None):
+        calls.append((sym, throttle))
+        store["syms"].add(sym)
+
+    monkeypatch.setattr(historical, "backfill_symbol", backfill)
+    monkeypatch.setattr(run, "load_bars", lambda syms, tf, s, e: _stored_bars(
+        [x for x in syms if x in store["syms"]], day, last))
+    return calls
+
+
+def test_catch_up_asks_kite_only_for_stocks_missing_from_the_db(monkeypatch):
+    from app.trading import run
+
+    day = date(2026, 10, 29)
+    last = datetime(2026, 10, 29, 10, 0, tzinfo=IST)
+    calls = _patch_catch_up(monkeypatch, ["A", "B"], day, last)  # another trader already stored A and B
+    session = _CatchUpSession(["A", "B", "C", "D"])
+    assert run._catch_up(object(), session, day, last)
+    assert [s for s, _ in calls] == ["C", "D"]
+    assert calls[0][1] is calls[1][1] is not None  # one shared throttle
+
+
+def test_catch_up_after_a_freeze_only_backfills_todays_stocks(monkeypatch):
+    from app.trading import run
+
+    day = date(2026, 10, 29)
+    last = datetime(2026, 10, 29, 10, 0, tzinfo=IST)
+    calls = _patch_catch_up(monkeypatch, [], day, last)
+    session = _CatchUpSession([f"S{i}" for i in range(50)] + ["NIFTY 50"], picked={"S1"}, open_=("S7",),
+                              market="NIFTY 50")
+    assert run._catch_up(object(), session, day, last)
+    assert sorted(s for s, _ in calls) == ["NIFTY 50", "S1", "S7"]
+
+
+def test_catch_up_does_not_wait_for_one_quiet_stock(monkeypatch):
+    from app.trading import run
+
+    day = date(2026, 10, 29)
+    last = datetime(2026, 10, 29, 10, 0, tzinfo=IST)
+    syms = [f"S{i}" for i in range(200)]
+    _patch_catch_up(monkeypatch, syms[:-1], day, last)
+    from app.kite import historical
+    monkeypatch.setattr(historical, "backfill_symbol", lambda *a, **k: None)  # Kite has no bar for S199 either
+    assert run._catch_up(object(), _CatchUpSession(syms), day, last)
+
+
+def test_slow_work_in_the_loop_is_not_mistaken_for_a_frozen_host(monkeypatch):
+    """2026-10-28: a minutes-long catch-up counted as a freeze, which started another catch-up, all day.
+    Only a real gap between passes (host asleep) may count."""
+    import threading
+
+    from app.kite import auth, historical
+    from app.trading import run
+
+    day = date(2026, 10, 29)
+    clock = [datetime(2026, 10, 29, 10, 0, 30, tzinfo=IST)]  # a mid-session start: a catch-up is due
+    events, catch_ups, waits = [], [], [0]
+
+    def advance(seconds):
+        clock[0] += timedelta(seconds=seconds)
+
+    class Ticks:
+        def get(self, timeout):
+            waits[0] += 1
+            advance(90 if waits[0] == 400 else 0.5)  # one real host sleep, mid-run
+            if waits[0] > 900:
+                clock[0] = datetime.combine(day, run.LOOP_END, IST)
+            raise run.queue.Empty
+
+    class Feed:
+        def __init__(self, *a):
+            self.ticks, self.connected, self.failed = Ticks(), threading.Event(), threading.Event()
+            self.connected.set()
+            self.last_error, self.disconnects, self.last_disconnect_at = None, 0, None
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+    class Store:
+        run_id = None
+
+        def live_state(self, d, key):
+            return {}
+
+        def system_event(self, component, event_type, *a):
+            events.append(event_type)
+
+        def heartbeat(self, *a):
+            pass
+
+        def finish_run(self, *a):
+            pass
+
+    class Session:
+        minutes, hold_selection, last_tick_at, instruments = 5, False, {}, {}
+        strategy = type("S", (), {"key": "x"})
+
+        def restore(self, *a):
+            pass
+
+        def prime_session(self, d):
+            pass
+
+        def set_data_ok(self, *a):
+            pass
+
+        def snapshot(self, now):
+            return {}
+
+    def slow_catch_up(*a):
+        catch_ups.append(clock[0])
+        advance(240)  # a whole-pool back-fill takes minutes
+        return True
+
+    def slow_flush(*a, **k):
+        if clock[0].second < 1:
+            advance(40)  # a candle close across hundreds of stocks
+
+    monkeypatch.setattr(auth, "current_session", lambda: {"access_token": "t"})
+    monkeypatch.setattr(auth, "authenticated_client", lambda: object())
+    monkeypatch.setattr(historical, "backfill_symbol", lambda *a, **k: None)
+    monkeypatch.setattr(run.settings, "trading_universe", "liquid")
+    monkeypatch.setattr(run.settings, "trading_market_symbol", None)
+    monkeypatch.setattr(run, "now_ist", lambda: clock[0])
+    monkeypatch.setattr(run, "report", lambda *a, **k: None)
+    monkeypatch.setattr(run, "trading_symbols", lambda d, kite=None: ["A"])
+    monkeypatch.setattr(run, "PaperStore", Store)
+    monkeypatch.setattr(run, "build_session", lambda *a, **k: (Session(), {}))
+    monkeypatch.setattr(run, "KiteTickFeed", Feed)
+    monkeypatch.setattr(run, "_catch_up", slow_catch_up)
+    monkeypatch.setattr(run, "_flush", slow_flush)
+    run.run_live_day(day)
+    assert events.count("suspended") == 1  # the host sleep, not the catch-ups or the candle closes
+    assert len(catch_ups) == 2  # the mid-session start, then the sleep: no chain of catch-ups

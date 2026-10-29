@@ -165,8 +165,8 @@ def test_replay_day_and_dashboard_api():
                 [(iid, *r) for r in rows],
             )
     # Isolate from whatever strategy/screener the local .env configures.
-    overrides = {"trading_symbols": "SYM2", "trading_strategy": FirstBarLong.key, "trading_strategy_params": "{}",
-                 "trading_in_play_top": 0, "trading_market_symbol": None}
+    overrides = {"trading_symbols": "SYM2", "trading_universe": "symbols", "trading_strategy": FirstBarLong.key,
+                 "trading_strategy_params": "{}", "trading_in_play_top": 0, "trading_market_symbol": None}
     saved = {k: getattr(settings, k) for k in overrides}
     for k, v in overrides.items():
         setattr(settings, k, v)
@@ -196,3 +196,31 @@ def test_replay_day_and_dashboard_api():
                 "SELECT event_type FROM order_events e JOIN orders o ON o.id = e.order_id "
                 "WHERE o.run_id = %s ORDER BY e.id", (uuid.UUID(run_id),)).fetchall()]
         assert events == ["created", "submitted", "filled"] * 2
+
+
+def test_crash_recovery_only_restores_this_strategys_state():
+    """Two traders (one per strategy) share the database: a restarted one must not adopt the other's positions
+    or count its trades against its own limits."""
+    from app.trading.risk import RiskConfig
+    from app.trading.session import OpenPosition
+    from app.trading.store import PaperStore
+
+    day = date(2026, 10, 30)
+    with psycopg.connect(TEST_URL) as conn:
+        iid = conn.execute("SELECT id FROM instruments WHERE tradingsymbol = 'SYM2'").fetchone()[0]
+
+    def position(store, key, side):
+        store.create_run("live_data", {"key": key, "version": "1", "params": {}}, ["SYM2"], "5m", RiskConfig())
+        p = OpenPosition(None, None, "SYM2", iid, side, 10, 100.0, datetime(2026, 10, 30, 9, 45, tzinfo=IST), 98.0,
+                         None, 20.0, 1.0, 0.0, day)
+        p.position_id = store.open_position(p)
+        return p
+
+    drift, noise = PaperStore(), PaperStore()
+    closed = position(drift, "drift_short", "short")
+    drift.close_position(closed, 99.0, datetime(2026, 10, 30, 10, 0, tzinfo=IST), "stop", 10.0, 2.0, 0.0, 8.0)
+    position(drift, "drift_short", "short")
+    position(noise, "noise_breakout", "long")
+    d, n = PaperStore().live_state(day, "drift_short"), PaperStore().live_state(day, "noise_breakout")
+    assert [r["side"] for r in d["positions"]] == ["short"] and d["closed_trades"] == 1 and d["net"] == 8.0
+    assert [r["side"] for r in n["positions"]] == ["long"] and n["closed_trades"] == 0 and n["net"] == 0.0

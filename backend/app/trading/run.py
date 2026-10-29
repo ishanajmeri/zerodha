@@ -14,7 +14,10 @@ import queue
 import signal
 import sys
 import time as systime
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
+
+import pandas as pd
 
 from app.config import settings
 from app.db import connect
@@ -86,12 +89,38 @@ def in_play_from_settings() -> InPlayFilter:
                         min_turnover_cr=settings.trading_in_play_min_turnover_cr,
                         min_price=settings.trading_in_play_min_price,
                         max_price=settings.trading_in_play_max_price,
-                        min_sessions=settings.trading_in_play_min_sessions)
+                        min_sessions=settings.trading_in_play_min_sessions,
+                        exclude_symbols=tuple(settings.trading_in_play_exclude_list))
+
+
+def pool_filter_from_settings() -> InPlayFilter:
+    """The stock pool's checks: POOL_* where set, else the screener's own (TRADING_IN_PLAY_*)."""
+    flt = in_play_from_settings()
+    pick = lambda pool, own: own if pool is None else pool  # noqa: E731
+    return replace(flt, min_turnover_cr=pick(settings.pool_min_turnover_cr, flt.min_turnover_cr),
+                   min_price=pick(settings.pool_min_price, flt.min_price),
+                   max_price=pick(settings.pool_max_price, flt.max_price),
+                   min_sessions=pick(settings.pool_min_sessions, flt.min_sessions))
+
+
+POOL_WAIT_UNTIL = time(9, 10)  # a trader that doesn't build the pool falls back to the latest one after this
+
+
+def _wait_for_pool(day: date):
+    """For a trader that doesn't build the pool: wait for the pool builder to store `day`'s pool."""
+    from app.market.pool import latest_pool
+
+    while True:
+        found = latest_pool(day)
+        if (found is not None and found[0] == day and found[1]) or now_ist().time() >= POOL_WAIT_UNTIL:
+            return found
+        _sleep_until(now_ist() + timedelta(seconds=30), "waiting_for_pool")
 
 
 def trading_symbols(day: date, kite=None) -> list[str]:
-    """The day's symbols: TRADING_SYMBOLS, or the stock pool. With `kite` the pool is rebuilt for `day`;
-    if that fails (or without `kite`, e.g. replays) the latest stored pool is used."""
+    """The day's symbols: TRADING_SYMBOLS, or the stock pool. With `kite` the pool is rebuilt for `day`
+    (or, with TRADING_BUILDS_POOL=false, awaited); if that fails (or without `kite`, e.g. replays) the
+    latest stored pool is used."""
     if settings.trading_universe == "symbols":
         if not settings.trading_symbol_list:
             raise SystemExit("Set TRADING_SYMBOLS in .env (comma-separated NSE symbols)")
@@ -101,10 +130,12 @@ def trading_symbols(day: date, kite=None) -> list[str]:
     if not settings.trading_in_play_top:
         raise SystemExit("TRADING_UNIVERSE=liquid needs the screener on: set TRADING_IN_PLAY_TOP > 0")
     found = latest_pool(day)
-    if kite is not None and (found is None or found[0] != day):  # a restart reuses the day's pool
+    if kite is not None and (found is None or found[0] != day) and not settings.trading_builds_pool:
+        found = _wait_for_pool(day)
+    elif kite is not None and (found is None or found[0] != day):  # a restart reuses the day's pool
         try:
             report("building_pool")
-            return build_pool(kite, day, in_play_from_settings())
+            return build_pool(kite, day, pool_filter_from_settings())
         except Exception:  # noqa: BLE001 - fall back to the last good pool below
             log.exception("Stock pool rebuild failed; using the latest stored pool")
     if found is None or not found[1]:
@@ -200,7 +231,7 @@ def run_replay(day: date) -> dict:
 
 def report(status: str, **detail) -> None:
     try:
-        PaperStore.service_status("trader", status, detail)
+        PaperStore.service_status(settings.trader_name, status, {"strategy": settings.trading_strategy, **detail})
     except Exception:  # noqa: BLE001 - status reporting must never stop trading
         log.exception("Could not write trader status")
 
@@ -217,20 +248,36 @@ def _catch_up(kite, session: PaperSession, day: date, last_bucket: datetime) -> 
     """After a mid-session start, fetch today's completed bars the live feed missed (up to and
     including `last_bucket`, the partial bucket the feed started in) and feed them to the session
     in order. Only `last_bucket` is actionable; older bars just rebuild history and state.
-    Returns False if Kite hasn't published `last_bucket` for every symbol yet."""
-    from app.kite.historical import backfill_symbol
+    Returns False while Kite hasn't published `last_bucket` for (nearly) every symbol."""
+    from app.kite.historical import _Throttle, backfill_symbol
 
     symbols = list(session.instruments)
-    for sym in symbols:
+    picked = session.selection.get(day) if session.in_play is not None else None
+    if picked is not None:
+        # Today's stocks are already picked (a freeze, not a restart): only they and open positions trade today,
+        # so back-fill just those, in seconds, instead of the whole pool at Kite's 3 requests/s (minutes).
+        symbols = sorted(set(picked) | set(session.open) | ({session.in_play.market_symbol} - {None}))
+        symbols = [s for s in symbols if s in session.instruments]
+    # Ask Kite only for stocks whose bars aren't already stored: another trader running alongside stores every
+    # pool stock's live bars, so a restart next to it needs almost no requests. One throttle for all of them.
+    stored = load_bars(symbols, session.timeframe, day, day)
+    expected = int((last_bucket - datetime.combine(day, SESSION_OPEN, IST)) / timedelta(minutes=session.minutes)) + 1
+    counts = stored[stored["ts"] <= last_bucket].groupby("symbol").size() if not stored.empty else pd.Series(dtype=int)
+    need = [s for s in symbols if counts.get(s, 0) < expected]
+    throttle = _Throttle(settings.kite_historical_min_interval_seconds)
+    for sym in need:
         try:
-            backfill_symbol(kite, sym, session.timeframe, day, day)
+            backfill_symbol(kite, sym, session.timeframe, day, day, throttle=throttle)
         except LookupError as e:
             log.error("Catch-up backfill failed for %s: %s", sym, e)
-    bars = load_bars(symbols, session.timeframe, day, day)
+    bars = load_bars(symbols, session.timeframe, day, day) if need else stored
     have = set(bars.loc[bars["ts"] == last_bucket, "symbol"]) if not bars.empty else set()
-    if have != set(symbols):
-        log.info("Catch-up: %s bar not yet available for %s", last_bucket.time(), sorted(set(symbols) - have))
+    missing = set(symbols) - have
+    # A thinly traded stock can have no trade in a 5-minute bucket: don't hold selection for it.
+    if len(missing) > max(2, 0.02 * len(symbols)) or missing & (set(session.open) | set(picked or ())):
+        log.info("Catch-up: %s bar not yet available for %s", last_bucket.time(), sorted(missing)[:20])
         return False
+    log.info("Catch-up: asked Kite for %d of %d stocks", len(need), len(symbols))
     fed = 0
     for sym in symbols:
         hist = session.history.get(sym) or []
@@ -272,7 +319,7 @@ def run_live_day(day: date) -> None:
 
     store = PaperStore()
     session, tokens = build_session(store, "live_data", day, symbols=symbols)
-    session.restore(store.live_state(day), day)
+    session.restore(store.live_state(day, session.strategy.key), day)
     session.prime_session(day)
     feed = KiteTickFeed(current_session()["access_token"], tokens)
     feed.start()
@@ -294,14 +341,21 @@ def run_live_day(day: date) -> None:
     last_loop = now_ist()
     try:
         while not _stop_requested:
+            try:
+                tick = feed.ticks.get(timeout=0.5)
+            except queue.Empty:
+                tick = None
             now = now_ist()
             if now.time() >= LOOP_END:
                 break
+            # The gap since the previous pass ended: the tick wait above, plus any host sleep. The trader's own work
+            # (a minutes-long catch-up, a candle close across hundreds of stocks) is not counted: on 2026-10-28
+            # counting it made every catch-up look like a freeze, which started another catch-up, all day.
             if now - last_loop > SUSPEND_GAP and open_dt <= now < close_dt:
                 # The process was frozen (host sleep, VM pause): in-progress candles mix ticks from before and
                 # after the gap and bars were missed. Start over exactly like a mid-session start.
                 log.warning("Loop was suspended for %s; resyncing candles", now - last_loop)
-                store.system_event("trader", "suspended", "warning",
+                store.system_event(settings.trader_name, "suspended", "warning",
                                    f"Trader was frozen for {int((now - last_loop).total_seconds())}s "
                                    "(host asleep?); back-filling missed candles", {"since": last_loop})
                 b1, btf = BarBuilder(1), BarBuilder(session.minutes)
@@ -309,19 +363,14 @@ def run_live_day(day: date) -> None:
                 catch_up_bucket = bucket_start(now, session.minutes)
                 catch_up_due = catch_up_bucket + timedelta(minutes=session.minutes, seconds=10)
                 session.hold_selection = True
-            last_loop = now
-            try:
-                tick = feed.ticks.get(timeout=0.5)
-                if open_dt <= tick.ts < close_dt:
-                    _process(tick, session, store, b1, btf, "websocket", skip_before)
-            except queue.Empty:
-                pass
+            if tick is not None and open_dt <= tick.ts < close_dt:
+                _process(tick, session, store, b1, btf, "websocket", skip_before)
             now = now_ist()
             if catch_up_due is not None and now >= catch_up_due:
                 giving_up = now >= catch_up_bucket + timedelta(minutes=session.minutes * 2)
                 if _catch_up(kite, session, day, catch_up_bucket) or giving_up:
                     if giving_up:
-                        store.system_event("trader", "catch_up_incomplete", "warning",
+                        store.system_event(settings.trader_name, "catch_up_incomplete", "warning",
                                            "Missed bars could not be back-filled; selection uses what is available", {})
                     catch_up_due = None
                     session.hold_selection = False
@@ -345,8 +394,10 @@ def run_live_day(day: date) -> None:
                 report("running", run_id=store.run_id)
             if feed.failed.is_set():
                 status = "failed"
-                store.system_event("trader", "feed_failed", "critical", "Kite ticker stopped reconnecting", {})
+                store.system_event(settings.trader_name, "feed_failed", "critical", "Kite ticker stopped reconnecting",
+                                   {})
                 break
+            last_loop = now_ist()
     finally:
         feed.stop()
         now = now_ist()
@@ -372,7 +423,7 @@ def build_pool_overnight(day: date) -> None:
         return
     report("building_pool", day=day)
     try:
-        build_pool(kite, day, in_play_from_settings())
+        build_pool(kite, day, pool_filter_from_settings())
     except Exception:  # noqa: BLE001 - the morning start retries
         log.exception("Overnight stock pool build failed; it will be retried at %s", POOL_START)
 
@@ -395,7 +446,7 @@ def run_live_forever() -> None:
         if now.time() < start:
             if now.time() < wake:
                 _sleep_until(datetime.combine(today, wake, IST), "market_closed")
-            elif pool_universe and night_built != today:
+            elif pool_universe and settings.trading_builds_pool and night_built != today:
                 night_built = today
                 build_pool_overnight(today)
             else:

@@ -30,6 +30,48 @@ def _f(v):
     return float(v) if v is not None else None
 
 
+def _strategy_limits(conn) -> list[dict]:
+    """Each strategy's risk limits, from its latest live run of the past week: with one trader per strategy,
+    the account's limits are their sum."""
+    rows = conn.execute(
+        """
+        SELECT DISTINCT ON (strategy_key) strategy_key, risk FROM paper_runs
+        WHERE kind = 'live_data' AND started_at > now() - interval '7 days'
+        ORDER BY strategy_key, started_at DESC
+        """
+    ).fetchall()
+    return [{"strategy_key": r["strategy_key"], "capital": r["risk"].get("capital"),
+             "risk_per_trade": r["risk"].get("risk_per_trade"), "max_daily_loss": r["risk"].get("max_daily_loss"),
+             "max_trades_per_day": r["risk"].get("max_trades_per_day"),
+             "max_open_positions": r["risk"].get("max_open_positions"),
+             "force_exit_by": r["risk"].get("force_exit_by")} for r in rows]
+
+
+def _account_limits(per_strategy: list[dict]) -> dict:
+    if not per_strategy:
+        return {"capital": settings.starting_capital_inr, "max_trades_per_day": settings.max_trades_per_day,
+                "max_daily_loss": settings.max_daily_loss_inr, "max_open_positions": settings.max_open_positions,
+                "risk_per_trade": settings.risk_per_trade_inr}
+    total = lambda k: sum(s[k] or 0 for s in per_strategy)  # noqa: E731
+    return {"capital": total("capital"), "max_trades_per_day": total("max_trades_per_day"),
+            "max_daily_loss": total("max_daily_loss"), "max_open_positions": total("max_open_positions"),
+            "risk_per_trade": max(s["risk_per_trade"] or 0 for s in per_strategy)}
+
+
+def _run_status(run: dict, now: datetime) -> dict:
+    heartbeat = run.get("heartbeat") or {}
+    beat_at = run.get("last_heartbeat_at")
+    return {
+        "id": run["id"], "kind": run["kind"], "status": run["status"],
+        "strategy_key": run["strategy_key"], "params": run["params"], "symbols": run["symbols"],
+        "timeframe": run["timeframe"], "started_at": run["started_at"], "ended_at": run["ended_at"],
+        "last_heartbeat_at": beat_at,
+        "heartbeat_age_s": round((now - beat_at).total_seconds(), 1) if beat_at else None,
+        "data_ok": heartbeat.get("data_ok"), "feed_connected": heartbeat.get("feed_connected"),
+        "feed_error": heartbeat.get("feed_error"), "max_tick_age_s": heartbeat.get("max_tick_age_s"),
+    }
+
+
 @router.get("/paper/runs")
 def runs(limit: int = Query(50, le=500)):
     with connect() as conn:
@@ -75,20 +117,32 @@ def overview(run: str = "live"):
         open_rows = conn.execute(
             f"""
             SELECT p.id, i.tradingsymbol AS symbol, p.side, p.quantity AS qty, p.average_entry_price AS entry,
-                   p.stop_price AS stop, p.target_price AS target, p.opened_at, p.session_date
+                   p.stop_price AS stop, p.target_price AS target, p.opened_at, p.session_date,
+                   (SELECT r.strategy_key FROM paper_runs r WHERE r.id = p.run_id) AS strategy_key
             FROM positions p JOIN instruments i ON i.id = p.instrument_id
             WHERE {pos_where} AND p.status = 'open' ORDER BY p.opened_at
             """,
             params,
         ).fetchall()
         process = conn.execute("SELECT status, detail, updated_at FROM service_status WHERE service = 'trader'").fetchone()
+        processes = conn.execute(
+            "SELECT service, status, detail, updated_at FROM service_status "
+            "WHERE service = 'trader' OR service LIKE 'trader-%' ORDER BY service").fetchall()
+        # The latest live run of each strategy (one trader process per strategy).
+        strategy_runs = [] if run != "live" else conn.execute(
+            "SELECT DISTINCT ON (strategy_key) * FROM paper_runs WHERE kind = 'live_data' "
+            "AND started_at > now() - interval '7 days' ORDER BY strategy_key, started_at DESC").fetchall()
+        per_strategy = _strategy_limits(conn)
         kite = conn.execute(
             "SELECT user_id, expires_at FROM broker_sessions WHERE broker = 'kite' AND invalidated_at IS NULL "
             "AND expires_at > now() ORDER BY created_at DESC LIMIT 1"
         ).fetchone()
 
     heartbeat = (latest or {}).get("heartbeat") or {}
-    prices = heartbeat.get("last_prices", {})
+    prices = dict(heartbeat.get("last_prices") or {})
+    for r in strategy_runs:  # last prices from every trader, for the unrealized P&L of each one's positions
+        for sym, px in ((r.get("heartbeat") or {}).get("last_prices") or {}).items():
+            prices.setdefault(sym, px)
     positions = []
     open_trades = 0
     for p in open_rows:
@@ -105,33 +159,26 @@ def overview(run: str = "live"):
         trading_day = is_trading_day(now.date())
     except UnknownHolidayYear:
         trading_day = None
-    beat_at = (latest or {}).get("last_heartbeat_at")
     return {
-        "run": latest and {
-            "id": latest["id"], "kind": latest["kind"], "status": latest["status"],
-            "strategy_key": latest["strategy_key"], "params": latest["params"], "symbols": latest["symbols"],
-            "timeframe": latest["timeframe"], "started_at": latest["started_at"], "ended_at": latest["ended_at"],
-            "last_heartbeat_at": beat_at,
-            "heartbeat_age_s": round((now - beat_at).total_seconds(), 1) if beat_at else None,
-            "data_ok": heartbeat.get("data_ok"), "feed_connected": heartbeat.get("feed_connected"),
-            "feed_error": heartbeat.get("feed_error"), "max_tick_age_s": heartbeat.get("max_tick_age_s"),
-        },
+        "run": latest and _run_status(latest, now),
+        "strategy_runs": [_run_status(r, now) for r in strategy_runs],
         "session_date": session_date,
         "today": {
             "trades": today["trades"] + open_trades, "closed": today["trades"], "wins": today["wins"],
             "net": _f(today["net"]), "gross": _f(today["gross"]), "fees": _f(today["fees"]),
             "unrealized": round(sum(p["unrealized"] or 0 for p in positions), 2),
         },
-        "limits": {
-            "capital": settings.starting_capital_inr, "max_trades_per_day": settings.max_trades_per_day,
-            "max_daily_loss": settings.max_daily_loss_inr, "max_open_positions": settings.max_open_positions,
-            "risk_per_trade": settings.risk_per_trade_inr,
-        },
+        "limits": _account_limits(per_strategy),
+        "strategy_limits": per_strategy,
         "open_positions": positions,
         "trader_process": process and {
             "status": process["status"], "detail": process["detail"], "updated_at": process["updated_at"],
             "age_s": round((now - process["updated_at"]).total_seconds(), 1),
         },
+        "trader_processes": [{
+            "service": p["service"], "status": p["status"], "detail": p["detail"], "updated_at": p["updated_at"],
+            "age_s": round((now - p["updated_at"]).total_seconds(), 1),
+        } for p in processes],
         "kite": {"configured": settings.kite_configured, "logged_in": kite is not None,
                  "user_id": kite and kite["user_id"], "expires_at": kite and kite["expires_at"]},
         "market": {"trading_day": trading_day,
@@ -182,7 +229,7 @@ def performance(run: str = "live", start: date | None = Query(None, alias="from"
             """,
             {**params, "start": start, "end": end},
         ).fetchall()
-    capital = settings.starting_capital_inr
+        capital = _account_limits(_strategy_limits(conn))["capital"]
     net = [float(r["net_pnl"]) for r in rows]
     wins = [x for x in net if x > 0]
     losses = [x for x in net if x <= 0]

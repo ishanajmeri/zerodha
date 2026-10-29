@@ -7,8 +7,10 @@ from dataclasses import asdict
 from datetime import date, datetime, time
 from typing import Any
 
+import psycopg
 from psycopg.types.json import Jsonb
 
+from app.config import settings
 from app.db import connect
 
 
@@ -29,9 +31,17 @@ def _json(value: Any) -> Jsonb:
     return Jsonb(conv(value))
 
 
+_INSERT_BARS = """
+    INSERT INTO candles (instrument_id, timeframe, candle_start, open, high, low, close, volume, source, is_complete)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE)
+    ON CONFLICT (instrument_id, timeframe, candle_start) DO NOTHING
+"""
+
+
 class PaperStore:
     def __init__(self, run_id: uuid.UUID | None = None):
         self.run_id = run_id
+        self._bars_conn: psycopg.Connection | None = None
 
     # --- runs ---------------------------------------------------------------
     def create_run(self, kind: str, strategy: dict, symbols: list[str], timeframe: str, risk, replay_date=None) -> uuid.UUID:
@@ -205,37 +215,43 @@ class PaperStore:
             )
 
     def save_bars(self, instrument_id: int, timeframe: str, bars: list, source: str) -> None:
+        """Bars arrive for hundreds of stocks at every candle close: one long-lived autocommit connection
+        instead of a new one per call (connecting is ~5 ms, which stalled the trader's loop for seconds)."""
         if not bars:
             return
-        with connect() as conn, conn.cursor() as cur:
-            cur.executemany(
-                """
-                INSERT INTO candles (instrument_id, timeframe, candle_start, open, high, low, close, volume, source,
-                                     is_complete)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, TRUE)
-                ON CONFLICT (instrument_id, timeframe, candle_start) DO NOTHING
-                """,
-                [(instrument_id, timeframe, b.ts, b.open, b.high, b.low, b.close, b.volume, source) for b in bars],
-            )
+        rows = [(instrument_id, timeframe, b.ts, b.open, b.high, b.low, b.close, b.volume, source) for b in bars]
+        for attempt in (1, 2):
+            try:
+                if self._bars_conn is None or self._bars_conn.closed:
+                    self._bars_conn = psycopg.connect(settings.psycopg_dsn, autocommit=True)
+                with self._bars_conn.cursor() as cur:
+                    cur.executemany(_INSERT_BARS, rows)
+                return
+            except psycopg.OperationalError:
+                self._bars_conn = None  # dropped connection (e.g. after the host slept): reconnect once
+                if attempt == 2:
+                    raise
 
     # --- recovery -------------------------------------------------------------
-    def live_state(self, session_date: date) -> dict:
-        """Open positions and today's counters across all live-data runs, for crash recovery."""
+    def live_state(self, session_date: date, strategy_key: str) -> dict:
+        """Open positions and today's counters across this strategy's live-data runs, for crash recovery.
+        Another strategy's trader (a separate process with its own limits) keeps its own."""
         with connect() as conn:
             positions = conn.execute(
                 """
                 SELECT p.*, i.tradingsymbol AS symbol
                 FROM positions p JOIN paper_runs r ON r.id = p.run_id JOIN instruments i ON i.id = p.instrument_id
-                WHERE r.kind = 'live_data' AND p.status = 'open'
-                """
+                WHERE r.kind = 'live_data' AND r.strategy_key = %s AND p.status = 'open'
+                """,
+                (strategy_key,),
             ).fetchall()
             day = conn.execute(
                 """
                 SELECT count(*) AS trades, COALESCE(sum(t.net_pnl), 0) AS net
                 FROM trades t JOIN paper_runs r ON r.id = t.run_id
-                WHERE r.kind = 'live_data' AND t.session_date = %s
+                WHERE r.kind = 'live_data' AND r.strategy_key = %s AND t.session_date = %s
                 """,
-                (session_date,),
+                (strategy_key, session_date),
             ).fetchone()
         return {"positions": positions, "closed_trades": day["trades"], "net": float(day["net"])}
 

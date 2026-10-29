@@ -5,7 +5,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # env_parse_none_str: an env var set to "none" means None, so a second trader can switch off a filter .env sets.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_parse_none_str="none")
 
     app_env: str = "development"
     log_level: str = "INFO"
@@ -37,6 +38,11 @@ class Settings(BaseSettings):
     kite_historical_min_interval_seconds: float = Field(default=0.4, ge=0.34)
 
     # Paper trader (milestone 4)
+    # Name this trader reports under (service_status, system events). A second trader process running another
+    # strategy needs its own name, e.g. "trader-noise".
+    trader_name: str = "trader"
+    # Only one trader builds the day's stock pool; the others wait for it (TRADING_BUILDS_POOL=false).
+    trading_builds_pool: bool = True
     trading_strategy: str = "drift_short"
     trading_strategy_params: str = "{}"  # JSON object of strategy parameters
     trading_symbols: str = ""  # comma-separated NSE symbols
@@ -50,7 +56,7 @@ class Settings(BaseSettings):
     trading_in_play_bar: int = Field(default=1, ge=1, le=12)  # select once this many bars have closed
     trading_in_play_min_rvol: float = Field(default=1.5, ge=0)
     trading_in_play_min_gap_pct: float = Field(default=0.0, ge=0)
-    trading_in_play_rank: Literal["rvol", "gap", "rvol_x_gap", "drift"] = "rvol"
+    trading_in_play_rank: Literal["rvol", "gap", "rvol_x_gap", "drift", "noise"] = "rvol"
     trading_in_play_max_drift_pct: float | None = None
     trading_in_play_min_signed_gap_pct: float | None = None
     trading_in_play_max_market_gap_pct: float | None = None
@@ -60,6 +66,13 @@ class Settings(BaseSettings):
     trading_in_play_min_price: float | None = None
     trading_in_play_max_price: float | None = None
     trading_in_play_min_sessions: int | None = None
+    trading_in_play_exclude: str = ""  # comma-separated symbols the screener never picks (e.g. index ETFs)
+    # The stock pool's checks. Unset = the TRADING_IN_PLAY_ ones. Set them looser when several traders share the
+    # pool: each screener still applies its own TRADING_IN_PLAY_ checks when it picks the day's stocks.
+    pool_min_turnover_cr: float | None = None
+    pool_min_price: float | None = None
+    pool_max_price: float | None = None
+    pool_min_sessions: int | None = None
     stale_data_seconds: int = Field(default=90, ge=10)
     # Breakdown scanner (app.scanner): every liquid MIS stock, scanned every 5 minutes from 09:30.
     # It uses the TRADING_IN_PLAY_MIN_TURNOVER_CR / _MIN_PRICE / _MAX_PRICE / _MIN_SESSIONS checks for its pool.
@@ -72,6 +85,10 @@ class Settings(BaseSettings):
     @property
     def trading_symbol_list(self) -> list[str]:
         return [s.strip().upper() for s in self.trading_symbols.split(",") if s.strip()]
+
+    @property
+    def trading_in_play_exclude_list(self) -> list[str]:
+        return [s.strip().upper() for s in self.trading_in_play_exclude.split(",") if s.strip()]
 
     @property
     def kite_configured(self) -> bool:

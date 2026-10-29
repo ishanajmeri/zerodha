@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRun } from "@/components/Header";
 import { Empty, ErrorNote, Meter, Status, Tile, type StatusTone } from "@/components/ui";
 import { BACKEND_PUBLIC_URL, fmt, tone, usePoll } from "@/lib/api";
-import type { Overview, RiskEvent, SignalRow, Trade } from "@/lib/types";
+import type { Overview, RiskEvent, RunStatus, SignalRow, Trade, TraderProcess } from "@/lib/types";
 import { TradesTable } from "./Trades";
 
 const PROCESS: Record<string, { tone: StatusTone; label: string }> = {
@@ -13,21 +13,30 @@ const PROCESS: Record<string, { tone: StatusTone; label: string }> = {
   before_open: { tone: "idle", label: "Waiting for market open" },
   market_closed: { tone: "idle", label: "Sleeping, market closed" },
   building_pool: { tone: "good", label: "Building the stock pool" },
+  waiting_for_pool: { tone: "good", label: "Waiting for the stock pool" },
   waiting_for_login: { tone: "warning", label: "Waiting for Kite login" },
   stopped: { tone: "warning", label: "Stopped" },
   crashed: { tone: "critical", label: "Crashed" },
 };
 
-function processStatus(o: Overview): { tone: StatusTone; label: string } {
-  const p = o.trader_process;
-  if (!p) return { tone: o.market.open ? "critical" : "idle", label: "Trader never started" };
+const SEVERITY: StatusTone[] = ["idle", "good", "warning", "serious", "critical"];
+
+function processStatus(p: TraderProcess | null, marketOpen: boolean): { tone: StatusTone; label: string } {
+  if (!p) return { tone: marketOpen ? "critical" : "idle", label: "Trader never started" };
   if (p.age_s > 90 && p.status !== "stopped") return { tone: "critical", label: "Trader not responding" };
   return PROCESS[p.status] ?? { tone: "idle", label: p.status };
 }
 
+/** One trader process per strategy: the hero shows the most severe of their states. */
+function tradersStatus(o: Overview): { tone: StatusTone; label: string } {
+  const procs = o.trader_processes?.length ? o.trader_processes : [o.trader_process];
+  const states = procs.map((p) => processStatus(p, o.market.open));
+  return states.reduce((worst, s) => (SEVERITY.indexOf(s.tone) > SEVERITY.indexOf(worst.tone) ? s : worst));
+}
+
 function engineStatus(o: Overview, live: boolean): { tone: StatusTone; label: string } {
   const r = o.run;
-  if (live) return processStatus(o);
+  if (live) return tradersStatus(o);
   if (!r) return { tone: "idle", label: "No run" };
   return { tone: r.status === "completed" ? "good" : "warning", label: `Replay ${r.status}` };
 }
@@ -47,6 +56,12 @@ export function OverviewView() {
   const proc = o.trader_process;
   const lossUsed = Math.max(0, -o.today.net) / o.limits.max_daily_loss;
   const r = o.run;
+  const liveRuns: RunStatus[] = o.strategy_runs?.length ? o.strategy_runs : r ? [r] : [];
+  const traders: TraderProcess[] = o.trader_processes?.length ? o.trader_processes : proc ? [proc] : [];
+  const staleRuns = liveRuns.filter((x) => x.data_ok === false && x.status === "running");
+  const perStrategyRisk = o.strategy_limits?.length > 1
+    ? o.strategy_limits.map((s) => `${s.strategy_key} ${fmt.inr0(s.risk_per_trade)}`).join(" · ")
+    : `Risk per trade ${fmt.inr0(o.limits.risk_per_trade)}`;
 
   return (
     <>
@@ -59,9 +74,9 @@ export function OverviewView() {
           <a href={`${BACKEND_PUBLIC_URL}/auth/kite/login`} target="_blank" rel="noreferrer">Log in to Kite →</a>
           <span className="muted">Sessions expire at 06:00 IST every day.</span></div>
       ) : null}
-      {live && r && r.data_ok === false && r.status === "running" ? (
+      {live && staleRuns.length ? (
         <div className="banner critical"><Status tone="critical">Market data stale</Status>
-          <span className="muted">New entries are blocked until ticks resume.</span></div>
+          <span className="muted">{staleRuns.map((x) => x.strategy_key).join(", ")}: new entries are blocked until ticks resume.</span></div>
       ) : null}
 
       <div className="card hero">
@@ -87,7 +102,7 @@ export function OverviewView() {
           <Meter fraction={lossUsed} label="Daily loss limit used" />
         </Tile>
         <Tile label="Open positions" value={`${o.open_positions.length} / ${o.limits.max_open_positions}`}
-              note={`Risk per trade ${fmt.inr0(o.limits.risk_per_trade)}`} />
+              note={perStrategyRisk} />
         <Tile label="Capital (simulated)" value={fmt.inr0(o.limits.capital)} note={`Mode: ${o.execution_mode}`} />
       </div>
 
@@ -96,10 +111,10 @@ export function OverviewView() {
           <h2>Open positions</h2>
           {o.open_positions.length ? (
             <div className="table-wrap"><table>
-              <thead><tr><th>Symbol</th><th>Side</th><th className="num">Qty</th><th className="num">Entry</th>
+              <thead><tr><th>Symbol</th><th>Strategy</th><th>Side</th><th className="num">Qty</th><th className="num">Entry</th>
                 <th className="num">Stop</th><th className="num">Target</th><th className="num">LTP</th><th className="num">Unrealized</th></tr></thead>
               <tbody>{o.open_positions.map((p) => (
-                <tr key={p.id}><td>{p.symbol}</td><td><span className="pill">{p.side}</span></td>
+                <tr key={p.id}><td>{p.symbol}</td><td className="muted">{p.strategy_key ?? "—"}</td><td><span className="pill">{p.side}</span></td>
                   <td className="num">{p.qty}</td><td className="num">{fmt.num(p.entry)}</td><td className="num">{fmt.num(p.stop)}</td>
                   <td className="num">{fmt.num(p.target)}</td><td className="num">{fmt.num(p.last)}</td>
                   <td className={`num ${tone(p.unrealized)}`}>{fmt.signedInr(p.unrealized)}</td></tr>
@@ -109,8 +124,30 @@ export function OverviewView() {
         </div>
 
         <div className="card">
-          <h2>Trader</h2>
-          {r ? (
+          <h2>{live && traders.length > 1 ? "Traders" : "Trader"}</h2>
+          {live && traders.length > 1 ? (
+            <dl className="kv">
+              {traders.map((p) => {
+                const s = processStatus(p, o.market.open);
+                const key = p.detail?.strategy as string | undefined;
+                const lr = liveRuns.find((x) => x.strategy_key === key);
+                return (
+                  <div key={p.service} style={{ display: "contents" }}>
+                    <dt>{key ?? p.service}</dt>
+                    <dd><Status tone={s.tone}>{s.label}</Status>
+                      {p.detail?.until ? <span className="muted"> · until {fmt.dateTime(p.detail.until)}</span> : null}
+                      <span className="muted"> · seen {Math.round(p.age_s)}s ago</span>
+                      {lr && lr.status === "running" ? <span className="muted"> · data {lr.data_ok == null ? "—"
+                        : lr.data_ok ? "fresh" : "stale"}{lr.feed_error ? ` (${lr.feed_error})` : ""}</span> : null}
+                      {lr ? <div className="muted">Last run {lr.status} · started {fmt.dateTime(lr.started_at)} · {lr.symbols.length} stocks</div> : null}
+                    </dd>
+                  </div>
+                );
+              })}
+              <dt>Kite session</dt><dd>{o.kite.logged_in ? `${o.kite.user_id} until ${fmt.dateTime(o.kite.expires_at)}` : "Not logged in"}</dd>
+              <dt>Market</dt><dd>{o.market.open ? "Open" : o.market.trading_day === false ? "Holiday / weekend" : "Closed"}</dd>
+            </dl>
+          ) : r ? (
             <dl className="kv">
               {live ? <>
                 <dt>Process</dt><dd><Status tone={status.tone}>{status.label}</Status>

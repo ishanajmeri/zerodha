@@ -11,6 +11,8 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
+from app.research.indicators import noise_strength
+
 
 @dataclass(frozen=True)
 class InPlayFilter:
@@ -20,7 +22,9 @@ class InPlayFilter:
     min_abs_gap_pct: float = 0.0
     # Larger "gaps" in a large cap are almost always splits/bonuses/demergers in unadjusted data.
     max_abs_gap_pct: float = 12.0
-    rank_by: str = "rvol"  # "rvol" | "gap" | "rvol_x_gap" | "drift" (most negative intraday drift first)
+    # "rvol" | "gap" | "rvol_x_gap" | "drift" (most negative intraday drift first) |
+    # "noise" (furthest outside its noise-area band, in sigmas; only stocks outside it qualify)
+    rank_by: str = "rvol"
     # Only stocks whose recent intraday drift is at or below this (e.g. -0.10 = falling 0.10%/day in market hours).
     max_drift_pct: float | None = None
     # Skip stocks that opened below this signed gap (e.g. -0.5 drops gap-downs worse than -0.5%).
@@ -37,6 +41,8 @@ class InPlayFilter:
     min_price: float | None = None
     max_price: float | None = None
     min_sessions: int | None = None
+    # Never select these (e.g. index ETFs such as NIFTYBEES, which sit in the liquid pool).
+    exclude_symbols: tuple[str, ...] = ()
 
     def describe(self) -> dict:
         return asdict(self)
@@ -59,8 +65,12 @@ def score_rows(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
         ok &= rows["prev_close"] <= flt.max_price
     if flt.min_sessions is not None:
         ok &= rows["sessions_before"] >= flt.min_sessions
+    if flt.exclude_symbols:
+        ok &= ~rows["symbol"].isin(flt.exclude_symbols)
     if flt.rank_by == "drift":
         score = -rows["drift_pct"]  # higher score = falls more during market hours
+    elif flt.rank_by == "noise":
+        score = noise_strength(rows["close"], rows["day_open"], rows["prev_close"], rows["noise_sigma"])[1]
     else:
         score = {"rvol": rows["rvol"], "gap": gap, "rvol_x_gap": rows["rvol"] * gap}[flt.rank_by]
     return score.where(ok & np.isfinite(score))

@@ -68,6 +68,9 @@ def session_context(df: pd.DataFrame, rvol_sessions: int = 20, range_sessions: i
                                    `drift_sessions` sessions (stocks that keep falling during market hours)
     turnover_cr                    average daily traded value (close x volume) in ₹ crore, previous 20 sessions
     sessions_before                number of earlier sessions in the data (history available for the screens)
+    day_open                       the session's first open
+    noise_sigma                    average |close / day_open - 1| at this time of day over the previous
+                                   NOISE_SESSIONS sessions: how far the stock usually is from its open by now
     """
     sd = df["session_date"]
     bar_index = df.groupby(sd).cumcount()
@@ -89,7 +92,39 @@ def session_context(df: pd.DataFrame, rvol_sessions: int = 20, range_sessions: i
     out["drift_pct"] = sd.map(prev["drift_pct"])
     out["turnover_cr"] = sd.map(prev["turnover_cr"])
     out["sessions_before"] = sd.map(pd.Series(range(len(daily)), index=daily.index))
+    out["day_open"] = sd.map(daily["open"])
+    if "ts" in df:
+        slot = df["ts"].dt.time
+        move = (df["close"] / out["day_open"] - 1).abs()
+        out["noise_sigma"] = move.groupby(slot).transform(
+            lambda s: s.shift().rolling(NOISE_SESSIONS, min_periods=NOISE_SESSIONS).mean())
+    else:
+        out["noise_sigma"] = np.nan
     return out
+
+
+NOISE_SESSIONS = 14
+
+
+def noise_bands(day_open, prev_close, sigma):
+    """Noise-area bands (Zarattini, Aziz & Barbon 2024): outside them, the move so far is more than usual.
+    Works on scalars or Series."""
+    upper = np.maximum(day_open, prev_close) * (1 + sigma)
+    lower = np.minimum(day_open, prev_close) * (1 - sigma)
+    return upper, lower
+
+
+def noise_strength(close, day_open, prev_close, sigma):
+    """(side, strength): +1 above the upper band, -1 below the lower one, 0 inside; strength is the distance
+    beyond the band in sigmas. Works on scalars or Series (then NaN strength where inside or unknown)."""
+    upper, lower = noise_bands(day_open, prev_close, sigma)
+    up = (close / upper - 1) / sigma
+    down = (1 - close / lower) / sigma
+    side = np.where(close > upper, 1, np.where(close < lower, -1, 0))
+    strength = np.where(side == 1, up, np.where(side == -1, down, np.nan))
+    if np.ndim(side) == 0:
+        return int(side), float(strength)
+    return pd.Series(side, index=close.index), pd.Series(strength, index=close.index)
 
 
 def _daily_stats(df: pd.DataFrame, daily: pd.DataFrame, range_sessions: int, drift_sessions: int,
@@ -122,7 +157,7 @@ def next_session_context(df: pd.DataFrame, rvol_sessions: int = 20, range_sessio
     the CONTEXT_COLUMNS, sessions_before, and rvol_base (bar index -> average cumulative volume by that
     bar over the last `rvol_sessions` sessions)."""
     if df.empty:
-        return {**dict.fromkeys(CONTEXT_COLUMNS, np.nan), "sessions_before": 0, "rvol_base": {}}
+        return {**dict.fromkeys(CONTEXT_COLUMNS, np.nan), "sessions_before": 0, "rvol_base": {}, "noise_sigma": {}}
     sd = df["session_date"]
     daily = df.groupby(sd, sort=True).agg(high=("high", "max"), low=("low", "min"), close=("close", "last"))
     last = _daily_stats(df, daily, range_sessions, drift_sessions, drift_exit).iloc[-1]
@@ -131,8 +166,15 @@ def next_session_context(df: pd.DataFrame, rvol_sessions: int = 20, range_sessio
     recent = cum.groupby(bar_index).cumcount(ascending=False) < rvol_sessions
     stats = cum[recent].groupby(bar_index[recent]).agg(["mean", "count"])
     base = stats["mean"].where(stats["count"] >= 5).dropna()
+    noise = {}
+    if "ts" in df:
+        slot = df["ts"].dt.time
+        move = (df["close"] / df["open"].groupby(sd).transform("first") - 1).abs()
+        recent = move.groupby(slot).cumcount(ascending=False) < NOISE_SESSIONS
+        s = move[recent].groupby(slot[recent]).agg(["mean", "count"])
+        noise = s["mean"].where(s["count"] >= NOISE_SESSIONS).dropna().to_dict()
     return {**{k: float(last[k]) for k in CONTEXT_COLUMNS}, "sessions_before": len(daily),
-            "rvol_base": base.to_dict()}
+            "rvol_base": base.to_dict(), "noise_sigma": noise}
 
 
 def session_features(today: pd.DataFrame, ctx: dict) -> pd.DataFrame:
@@ -147,6 +189,10 @@ def session_features(today: pd.DataFrame, ctx: dict) -> pd.DataFrame:
     out["day_low"] = out["low"].cummin()
     out["rvol"] = out["volume"].cumsum() / out["bar_index"].map(ctx["rvol_base"]).replace(0, np.nan)
     out["sessions_before"] = ctx["sessions_before"]
+    out["day_open"] = out["open"].iloc[0] if len(out) else np.nan
+    out["noise_sigma"] = pd.to_datetime(out["ts"]).dt.time.map(ctx.get("noise_sigma", {})).astype(float) \
+        if len(out) else np.nan
+    out["vwap"] = session_vwap(out) if len(out) else np.nan
     return out
 
 

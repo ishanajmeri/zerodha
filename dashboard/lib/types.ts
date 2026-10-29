@@ -26,31 +26,49 @@ export type Position = {
   opened_at: string;
   last: number | null;
   unrealized: number | null;
+  strategy_key: string | null;
+};
+
+export type RunStatus = {
+  id: string;
+  kind: string;
+  status: string;
+  strategy_key: string;
+  params: Record<string, unknown>;
+  symbols: string[];
+  timeframe: string;
+  started_at: string;
+  ended_at: string | null;
+  last_heartbeat_at: string | null;
+  heartbeat_age_s: number | null;
+  data_ok: boolean | null;
+  feed_connected: boolean | null;
+  feed_error: string | null;
+  max_tick_age_s: number | null;
+};
+
+export type TraderProcess = { service?: string; status: string; detail: Record<string, any>; updated_at: string; age_s: number };
+
+export type StrategyLimits = {
+  strategy_key: string;
+  capital: number;
+  risk_per_trade: number;
+  max_daily_loss: number;
+  max_trades_per_day: number;
+  max_open_positions: number;
+  force_exit_by: string | null;
 };
 
 export type Overview = {
-  run: null | {
-    id: string;
-    kind: string;
-    status: string;
-    strategy_key: string;
-    params: Record<string, unknown>;
-    symbols: string[];
-    timeframe: string;
-    started_at: string;
-    ended_at: string | null;
-    last_heartbeat_at: string | null;
-    heartbeat_age_s: number | null;
-    data_ok: boolean | null;
-    feed_connected: boolean | null;
-    feed_error: string | null;
-    max_tick_age_s: number | null;
-  };
+  run: null | RunStatus;
+  strategy_runs: RunStatus[];
   session_date: string;
   today: { trades: number; closed: number; wins: number; net: number; gross: number; fees: number; unrealized: number };
   limits: { capital: number; max_trades_per_day: number; max_daily_loss: number; max_open_positions: number; risk_per_trade: number };
   open_positions: Position[];
-  trader_process: null | { status: string; detail: Record<string, any>; updated_at: string; age_s: number };
+  strategy_limits: StrategyLimits[];
+  trader_process: null | TraderProcess;
+  trader_processes: TraderProcess[];
   kite: { configured: boolean; logged_in: boolean; user_id: string | null; expires_at: string | null };
   market: { trading_day: boolean | null; open: boolean; now: string };
   execution_mode: string;

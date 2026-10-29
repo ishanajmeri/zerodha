@@ -220,14 +220,14 @@ def scan_times(day: date, minutes: int, opening_range_minutes: int) -> list[date
 
 def _pool(kite, day: date) -> list[str]:
     from app.market.pool import build_pool, latest_pool
-    from app.trading.run import in_play_from_settings
+    from app.trading.run import pool_filter_from_settings
 
     found = latest_pool(day)
     if found is not None and found[0] == day and found[1]:
         return found[1]  # a restart reuses the day's pool
     report("building_pool")
     try:
-        return build_pool(kite, day, in_play_from_settings())
+        return build_pool(kite, day, pool_filter_from_settings())
     except Exception:  # noqa: BLE001 - fall back to the last good pool
         log.exception("Stock pool rebuild failed; using the latest stored pool")
         if found is None or not found[1]:

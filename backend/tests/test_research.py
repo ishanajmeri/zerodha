@@ -197,7 +197,7 @@ def test_session_context_is_causal():
     full = add_features(bars)
     cut = 1500
     partial = add_features(bars.iloc[:cut])
-    cols = ["prev_close", "prev_high", "prev_low", "gap_pct", "range_pct", "day_high", "day_low", "rvol", "drift_pct"]
+    cols = ["prev_close", "prev_high", "prev_low", "gap_pct", "range_pct", "day_high", "day_low", "rvol", "drift_pct", "noise_sigma"]
     pd.testing.assert_frame_equal(full[cols].iloc[:cut].reset_index(drop=True), partial[cols].reset_index(drop=True))
 
 
@@ -212,7 +212,7 @@ def test_session_features_match_add_features():
     want = want[want["session_date"] == last].reset_index(drop=True)
     got = session_features(bars[bars["session_date"] == last], next_session_context(bars[bars["session_date"] < last]))
     cols = ["bar_index", "prev_close", "prev_high", "prev_low", "gap_pct", "range_pct", "day_high", "day_low", "rvol",
-            "drift_pct", "turnover_cr", "sessions_before"]
+            "drift_pct", "turnover_cr", "sessions_before", "day_open", "noise_sigma", "vwap"]
     pd.testing.assert_frame_equal(got[cols], want[cols], check_dtype=False)
 
 

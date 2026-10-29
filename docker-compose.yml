@@ -49,6 +49,46 @@ services:
       db:
         condition: service_healthy
 
+  trader-noise:
+    # Second paper trader: noise_breakout with its own ₹40k (`trader` runs drift_short on another ₹40k).
+    # Settings here override .env; "none" switches off a .env screener filter that only drift_short uses.
+    build:
+      context: ./backend
+    container_name: trading-bot-trader-noise
+    restart: unless-stopped
+    command: ["python", "-m", "app.trading.run", "live"]
+    env_file:
+      - .env
+    environment:
+      TRADER_NAME: trader-noise
+      TRADING_BUILDS_POOL: "false"  # waits for the pool `trader` builds
+      TRADING_STRATEGY: noise_breakout
+      TRADING_STRATEGY_PARAMS: "{}"
+      STARTING_CAPITAL_INR: "40000"
+      RISK_PER_TRADE_INR: "800"  # 2% stop on ₹40k notional
+      MAX_RISK_PER_TRADE_INR: "800"
+      MAX_DAILY_LOSS_INR: "800"
+      MAX_TRADES_PER_DAY: "1"
+      MAX_OPEN_POSITIONS: "1"
+      NO_NEW_ENTRIES_AFTER: "15:00"
+      EXIT_WARNING_AT: "15:10"
+      FORCE_EXIT_BY: "15:15"
+      # Screener: after the 09:40 bar, the one stock furthest outside its noise band.
+      TRADING_IN_PLAY_TOP: "1"
+      TRADING_IN_PLAY_BAR: "6"
+      TRADING_IN_PLAY_MIN_RVOL: "0"
+      TRADING_IN_PLAY_RANK: noise
+      TRADING_IN_PLAY_MIN_TURNOVER_CR: "100"
+      TRADING_IN_PLAY_MAX_PRICE: "40000"  # at least one share within ₹40k
+      TRADING_IN_PLAY_EXCLUDE: NIFTYBEES,BANKBEES,JUNIORBEES
+      TRADING_IN_PLAY_MAX_DRIFT_PCT: none
+      TRADING_IN_PLAY_MIN_SIGNED_GAP_PCT: none
+      TRADING_IN_PLAY_MAX_MARKET_GAP_PCT: none
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+
   scanner:
     # Breakdown scanner: every liquid MIS stock, scanned every 5 minutes from 09:30. Read-only; never trades.
     build:

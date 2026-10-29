@@ -31,10 +31,10 @@ def _cmd_sync_instruments(_args) -> None:
 def _cmd_build_pool(args) -> None:
     from app.kite.auth import authenticated_client
     from app.market.pool import build_pool
-    from app.trading.run import in_play_from_settings
+    from app.trading.run import pool_filter_from_settings
 
     day = args.date or datetime.now(IST).date()
-    selected = build_pool(authenticated_client(), day, in_play_from_settings())
+    selected = build_pool(authenticated_client(), day, pool_filter_from_settings())
     print(f"Pool for {day}: {len(selected)} stocks")
     print(",".join(selected))
 
@@ -141,7 +141,8 @@ def _in_play(args):
                         max_drift_pct=args.in_play_max_drift, min_signed_gap_pct=args.in_play_min_signed_gap,
                         max_market_gap_pct=args.in_play_max_market_gap, market_symbol=args.market_symbol,
                         min_turnover_cr=args.in_play_min_turnover, min_price=args.in_play_min_price,
-                        max_price=args.in_play_max_price, min_sessions=args.in_play_min_sessions)
+                        max_price=args.in_play_max_price, min_sessions=args.in_play_min_sessions,
+                        exclude_symbols=tuple(s.strip().upper() for s in args.in_play_exclude.split(",") if s.strip()))
 
 
 def _cmd_backtest(args) -> None:
@@ -236,7 +237,7 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--in-play-bar", type=int, default=1, help="select after this many bars have closed")
         p.add_argument("--in-play-min-rvol", type=float, default=1.5)
         p.add_argument("--in-play-min-gap", type=float, default=0.0, help="minimum |gap| in percent")
-        p.add_argument("--in-play-rank", choices=["rvol", "gap", "rvol_x_gap", "drift"], default="rvol")
+        p.add_argument("--in-play-rank", choices=["rvol", "gap", "rvol_x_gap", "drift", "noise"], default="rvol")
         p.add_argument("--in-play-max-drift", type=float, help="only stocks with recent intraday drift <= this %%")
         p.add_argument("--in-play-min-signed-gap", type=float, help="skip stocks that gapped below this %%")
         p.add_argument("--in-play-max-market-gap", type=float,
@@ -246,6 +247,7 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--in-play-min-price", type=float, help="skip stocks whose previous close is below this (₹)")
         p.add_argument("--in-play-max-price", type=float, help="skip stocks whose previous close is above this (₹)")
         p.add_argument("--in-play-min-sessions", type=int, help="skip stocks with fewer sessions of history")
+        p.add_argument("--in-play-exclude", default="", help="comma-separated symbols the screener never picks")
 
     bt = sub.add_parser("backtest", help="backtest one strategy configuration")
     research_args(bt)
