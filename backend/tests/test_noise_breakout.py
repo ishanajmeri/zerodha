@@ -86,6 +86,18 @@ def test_breakeven_can_be_turned_off():
     assert t.exit_reason == "time_exit"
 
 
+def test_giveback_stop_keeps_70_percent_of_the_best_gain_after_3_percent():
+    # Best close 105.1 (+3.04%): the stop locks in 70% of that gain, and the drop to 103 takes it out.
+    t = trade(up_to(102) + [103.0, 104.0, 105.1, 103.0] + [103.0] * 65)
+    assert t.exit_reason == "stop" and t.exit_time == bar_ts(9)
+    assert t.exit_price == pytest.approx(102 * (1 + (105.1 / 102 - 1) * 0.7))
+
+
+def test_giveback_can_be_turned_off():
+    t = trade(up_to(102) + [103.0, 104.0, 105.1, 103.0] + [103.0] * 65, giveback_trigger_pct=None)
+    assert t.stop == pytest.approx(102 * 1.0015) and t.exit_reason == "time_exit"
+
+
 def test_short_breakdown():
     t = trade(up_to(98) + [98 - 0.03 * i for i in range(69)])
     assert t.side == "short" and t.stop == pytest.approx(98 * 0.9985)

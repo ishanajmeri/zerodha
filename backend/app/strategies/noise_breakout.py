@@ -17,14 +17,17 @@ class NoiseBreakout(Strategy):
     so only the day's strongest breakout trades, and with FORCE_EXIT_BY=15:15.
 
     Exits: a stop_pct stop; every check_minutes from the open, the paper's trail (a long closes when a check
-    bar closes below max(upper band, VWAP), a short above min(lower band, VWAP)); and once a bar closes
-    breakeven_trigger_pct in profit, the stop moves to entry + breakeven_offset_pct (about the costs).
-    Backtest on Kite 5m, Jan 2025-Oct 2026, ₹40k notional: +₹22.0k after costs, win 41.6%, but 2025 was
-    flat (+₹0.7k) and the profit comes from a few large winners.
+    bar closes below max(upper band, VWAP), a short above min(lower band, VWAP)); once a bar closes
+    breakeven_trigger_pct in profit, the stop moves to entry + breakeven_offset_pct (about the costs); and
+    once a bar closes giveback_trigger_pct in profit, the stop keeps all but giveback_pct of the best close's
+    gain, so a big winner can't round-trip to the band/VWAP check.
+    Backtest on Kite 5m, Feb 2025-Oct 2026, ₹40k notional, trader-noise settings: +₹27.5k after costs
+    (without the giveback stop +₹20.1k), win 41.4%, 2025 +₹3.9k, 2026 +₹23.5k; the profit still comes from
+    a few large winners.
     """
 
     key = "noise_breakout"
-    version = "1"
+    version = "2"
     uses_indicators = False
     defaults = {
         "entry_bar": 5,
@@ -33,6 +36,9 @@ class NoiseBreakout(Strategy):
         # None = no breakeven stop
         "breakeven_trigger_pct": 1.5,
         "breakeven_offset_pct": 0.15,
+        # None = no giveback stop
+        "giveback_trigger_pct": 3.0,
+        "giveback_pct": 30.0,
     }
 
     def on_bar(self, bar, state):
@@ -58,10 +64,16 @@ class NoiseBreakout(Strategy):
             upper, lower = noise_bands(bar.day_open, bar.prev_close, bar.noise_sigma)
             if (long and bar.close < max(upper, bar.vwap)) or (not long and bar.close > min(lower, bar.vwap)):
                 return EXIT
-        trigger = p["breakeven_trigger_pct"]
-        if trigger is not None:
-            gain = (bar.close / position.entry_price - 1) * 100 * (1 if long else -1)
-            if gain >= trigger:
-                off = p["breakeven_offset_pct"] / 100
-                return position.entry_price * (1 + off) if long else position.entry_price * (1 - off)
-        return None
+        entry = position.entry_price
+        gain = (bar.close / entry - 1) * 100 * (1 if long else -1)
+        if position.bars_held == 1:
+            state.pop("best_gain", None)  # a previous position in this symbol today
+        best = state["best_gain"] = max(state.get("best_gain", gain), gain)
+        keep = None  # % gain the stop locks in
+        if p["breakeven_trigger_pct"] is not None and gain >= p["breakeven_trigger_pct"]:
+            keep = p["breakeven_offset_pct"]
+        if p["giveback_trigger_pct"] is not None and best >= p["giveback_trigger_pct"]:
+            keep = max(keep or 0.0, best * (1 - p["giveback_pct"] / 100))
+        if keep is None:
+            return None
+        return entry * (1 + keep / 100) if long else entry * (1 - keep / 100)
