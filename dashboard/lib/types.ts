@@ -112,11 +112,15 @@ export type SignalRow = {
   id: string; created_at: string; session_date: string; symbol: string; side: string; strategy_key: string;
   signal_type: string; entry_reference: string; stop_reference: string; score: string | null; status: string;
   decision_reason: string | null; rationale: Record<string, unknown>;
+  // the position/trade this signal led to, when executed
+  position_status: string | null; entry_price: string | null; exit_time: string | null; exit_price: string | null;
+  exit_reason: string | null; net_pnl: string | null;
+  stop_kind: "initial" | "locked_profit" | "trailed" | null;
 };
 
 export type RiskEvent = {
   id: number; created_at: string; session_date: string; severity: "info" | "warning" | "critical";
-  rule_key: string; message: string; context: Record<string, unknown>;
+  rule_key: string; message: string; context: Record<string, unknown>; strategy_key: string | null;
 };
 
 export type Backtest = {

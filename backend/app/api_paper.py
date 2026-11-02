@@ -277,31 +277,52 @@ def performance(run: str = "live", start: date | None = Query(None, alias="from"
     }
 
 
+def stop_kind(side: str, entry, final_stop, initial_risk, qty) -> str | None:
+    """Which stop closed a trade: the entry stop, one moved past entry (breakeven / profit lock), or one
+    trailed but still at a loss. The entry stop is recovered from initial_risk, which was sized from the fill."""
+    if final_stop is None or not initial_risk or not qty:
+        return None
+    entry, final_stop, per_share = float(entry), float(final_stop), float(initial_risk) / qty
+    initial = entry - per_share if side == "long" else entry + per_share
+    if abs(final_stop - initial) <= 1e-6 * entry:
+        return "initial"
+    return "locked_profit" if (final_stop >= entry if side == "long" else final_stop <= entry) else "trailed"
+
+
 @router.get("/paper/signals")
 def signals(run: str = "live", day: date | None = Query(None, alias="date"), limit: int = Query(200, le=2000)):
     where, params = _run_filter(run, "s")
     with connect() as conn:
-        return conn.execute(
+        rows = conn.execute(
             f"""
             SELECT s.id, s.created_at, s.session_date, i.tradingsymbol AS symbol, s.side, s.strategy_key,
                    s.signal_type, s.entry_reference, s.stop_reference, s.score, s.status, s.decision_reason,
-                   s.rationale
+                   s.rationale, p.status AS position_status, t.entry_price, t.exit_time, t.exit_price,
+                   t.exit_reason, t.net_pnl, t.quantity, t.initial_risk, t.metadata->>'stop' AS final_stop
             FROM signals s JOIN instruments i ON i.id = s.instrument_id
+            LEFT JOIN positions p ON p.signal_id = s.id
+            LEFT JOIN trades t ON t.position_id = p.id
             WHERE {where} AND (%(day)s::date IS NULL OR s.session_date = %(day)s)
             ORDER BY s.created_at DESC LIMIT %(limit)s
             """,
             {**params, "day": day, "limit": limit},
         ).fetchall()
+    for r in rows:
+        r["stop_kind"] = stop_kind(r["side"], r["entry_price"], r.pop("final_stop"), r.pop("initial_risk"),
+                                   r.pop("quantity")) if r["exit_reason"] == "stop" else None
+    return rows
 
 
 @router.get("/paper/risk-events")
-def risk_events(run: str = "live", limit: int = Query(100, le=1000)):
+def risk_events(run: str = "live", day: date | None = Query(None, alias="date"), limit: int = Query(100, le=1000)):
     where, params = _run_filter(run, "e")
     with connect() as conn:
         return conn.execute(
-            f"SELECT e.id, e.created_at, e.session_date, e.severity, e.rule_key, e.message, e.context "
-            f"FROM risk_events e WHERE {where} ORDER BY e.created_at DESC LIMIT %(limit)s",
-            {**params, "limit": limit},
+            f"SELECT e.id, e.created_at, e.session_date, e.severity, e.rule_key, e.message, e.context, "
+            f"r.strategy_key FROM risk_events e LEFT JOIN paper_runs r ON r.id = e.run_id "
+            f"WHERE {where} AND (%(day)s::date IS NULL OR e.session_date = %(day)s) "
+            f"ORDER BY e.created_at DESC LIMIT %(limit)s",
+            {**params, "day": day, "limit": limit},
         ).fetchall()
 
 

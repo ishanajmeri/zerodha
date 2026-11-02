@@ -48,25 +48,35 @@ class InPlayFilter:
         return asdict(self)
 
 
-def score_rows(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
+def stock_checks(rows: pd.DataFrame, flt: InPlayFilter) -> dict[str, pd.Series]:
+    """Each per-stock filter, labelled, as a pass/fail Series over `rows`."""
     gap = rows["gap_pct"].abs()
-    ok = (gap >= flt.min_abs_gap_pct) & (gap <= flt.max_abs_gap_pct)
+    checks = {f"|gap| {flt.min_abs_gap_pct:g}-{flt.max_abs_gap_pct:g}%":
+              (gap >= flt.min_abs_gap_pct) & (gap <= flt.max_abs_gap_pct)}
     if flt.min_rvol:
-        ok &= rows["rvol"] >= flt.min_rvol
+        checks[f"rvol ≥ {flt.min_rvol:g}"] = rows["rvol"] >= flt.min_rvol
     if flt.max_drift_pct is not None:
-        ok &= rows["drift_pct"] <= flt.max_drift_pct
+        checks[f"drift ≤ {flt.max_drift_pct:g}%/day"] = rows["drift_pct"] <= flt.max_drift_pct
     if flt.min_signed_gap_pct is not None:
-        ok &= rows["gap_pct"] >= flt.min_signed_gap_pct
+        checks[f"gap ≥ {flt.min_signed_gap_pct:g}%"] = rows["gap_pct"] >= flt.min_signed_gap_pct
     if flt.min_turnover_cr is not None:
-        ok &= rows["turnover_cr"] >= flt.min_turnover_cr
+        checks[f"turnover ≥ ₹{flt.min_turnover_cr:g}cr"] = rows["turnover_cr"] >= flt.min_turnover_cr
     if flt.min_price is not None:
-        ok &= rows["prev_close"] >= flt.min_price
+        checks[f"price ≥ ₹{flt.min_price:g}"] = rows["prev_close"] >= flt.min_price
     if flt.max_price is not None:
-        ok &= rows["prev_close"] <= flt.max_price
+        checks[f"price ≤ ₹{flt.max_price:g}"] = rows["prev_close"] <= flt.max_price
     if flt.min_sessions is not None:
-        ok &= rows["sessions_before"] >= flt.min_sessions
+        checks[f"≥ {flt.min_sessions} sessions of history"] = rows["sessions_before"] >= flt.min_sessions
     if flt.exclude_symbols:
-        ok &= ~rows["symbol"].isin(flt.exclude_symbols)
+        checks["not excluded"] = ~rows["symbol"].isin(flt.exclude_symbols)
+    return checks
+
+
+def score_rows(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
+    ok = pd.Series(True, index=rows.index)
+    for passed in stock_checks(rows, flt).values():
+        ok &= passed
+    gap = rows["gap_pct"].abs()
     if flt.rank_by == "drift":
         score = -rows["drift_pct"]  # higher score = falls more during market hours
     elif flt.rank_by == "noise":
@@ -76,15 +86,19 @@ def score_rows(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
     return score.where(ok & np.isfinite(score))
 
 
+def market_gap(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
+    """Per row: its session's market gap %, from `market_symbol` or else the median gap; NaN without data."""
+    if flt.market_symbol:
+        idx = rows[rows["symbol"] == flt.market_symbol].set_index("session_date")["gap_pct"]
+        return rows["session_date"].map(idx)
+    return rows.groupby("session_date")["gap_pct"].transform("median")
+
+
 def market_gap_ok(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
     """Per row: does its session pass the market-gap filter? rows: one selection-bar row per symbol and session."""
     if flt.max_market_gap_pct is None and flt.min_market_gap_pct is None:
         return pd.Series(True, index=rows.index)
-    if flt.market_symbol:
-        idx = rows[rows["symbol"] == flt.market_symbol].set_index("session_date")["gap_pct"]
-        gap = rows["session_date"].map(idx)  # NaN (no market data) fails the filter
-    else:
-        gap = rows.groupby("session_date")["gap_pct"].transform("median")
+    gap = market_gap(rows, flt)  # NaN (no market data) fails the filter
     ok = pd.Series(gap.notna(), index=rows.index)
     if flt.max_market_gap_pct is not None:
         ok &= gap <= flt.max_market_gap_pct
@@ -99,6 +113,31 @@ def candidates(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
     if flt.market_symbol:
         score = score.where(rows["symbol"] != flt.market_symbol)
     return score
+
+
+def no_pick_reason(rows: pd.DataFrame, flt: InPlayFilter) -> str:
+    """Why `candidates` picked nothing from one session's selection-bar rows, in words."""
+    stocks = rows[rows["symbol"] != flt.market_symbol] if flt.market_symbol else rows
+    if stocks.empty:
+        return "no stock had a bar at the selection time"
+    if not market_gap_ok(rows, flt).any():
+        name = flt.market_symbol or "the market (median stock gap)"
+        gap = market_gap(rows, flt).iloc[0]
+        if pd.isna(gap):
+            return f"no {name} data for the market-gap filter"
+        bounds = [f"≥ {flt.min_market_gap_pct:+.2f}%"] if flt.min_market_gap_pct is not None else []
+        bounds += [f"≤ {flt.max_market_gap_pct:+.2f}%"] if flt.max_market_gap_pct is not None else []
+        return f"{name} opened {gap:+.2f}%; this strategy needs a market gap {' and '.join(bounds)}"
+    checks = stock_checks(stocks, flt)
+    passed_all = pd.Series(True, index=stocks.index)
+    for passed in checks.values():
+        passed_all &= passed
+    if passed_all.any():
+        return f"{int(passed_all.sum())} of {len(stocks)} stocks passed the filters but none ranked ({flt.rank_by})"
+    # the tightest filters first: they are the reason nothing qualified
+    counts = sorted(((int(p.sum()), label) for label, p in checks.items()))
+    detail = ", ".join(f"{label}: {n} pass" for n, label in counts[:3])
+    return f"no stock passed every filter ({len(stocks)} checked; {detail})"
 
 
 def select_in_play(frame: pd.DataFrame, flt: InPlayFilter) -> dict[date, list[str]]:

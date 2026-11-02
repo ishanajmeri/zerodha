@@ -400,3 +400,32 @@ def test_drift_short_structure_stop_sits_above_the_first_candle():
     tiny = [(100, 100.1, 99.9, 100)] + flat(74, 100)  # high only 0.1% above close -> 1% minimum applies
     (t,) = run_backtest(make_bars("X", tiny), build_strategy("drift_short", stop="structure"), RISK, NO_SLIP).trades
     assert t.stop == pytest.approx(101.0)
+
+
+def test_no_pick_reason_names_the_market_gap_or_the_tightest_filter():
+    from app.research.universe import InPlayFilter, candidates, no_pick_reason
+
+    bars = pd.concat([_drifting("DOWN", -0.01), _drifting("FLAT", 0.0)], ignore_index=True)
+    frame = pd.concat([add_features(g) for _, g in bars.groupby("symbol")])
+    last = frame["session_date"].max()
+    rows = frame[(frame["session_date"] == last) & (frame["bar_index"] == 0)].copy()
+    rows["gap_pct"] = 1.0  # everything opened 1% up
+    gapped = InPlayFilter(top_n=1, min_rvol=0, rank_by="drift", max_drift_pct=-0.10, max_market_gap_pct=0.0)
+    assert candidates(rows, gapped).isna().all()
+    assert no_pick_reason(rows, gapped) == \
+        "the market (median stock gap) opened +1.00%; this strategy needs a market gap ≤ +0.00%"
+    strict = InPlayFilter(top_n=1, min_rvol=0, rank_by="drift", max_drift_pct=-50)
+    assert candidates(rows, strict).isna().all()
+    assert no_pick_reason(rows, strict).startswith("no stock passed every filter (2 checked; drift ≤ -50%/day: 0 pass")
+
+
+def test_stop_kind_tells_the_entry_stop_from_a_moved_one():
+    from app.api_paper import stop_kind
+
+    # long 10 @ 100, entry stop 98 (risk 20): stop left at 98, moved to 100.15 (breakeven), trailed to 99
+    assert stop_kind("long", "100", "98", "20", 10) == "initial"
+    assert stop_kind("long", "100", "100.15", "20", 10) == "locked_profit"
+    assert stop_kind("long", "100", "99", "20", 10) == "trailed"
+    assert stop_kind("short", "100", "102", "20", 10) == "initial"
+    assert stop_kind("short", "100", "99.5", "20", 10) == "locked_profit"
+    assert stop_kind("long", "100", None, "20", 10) is None
