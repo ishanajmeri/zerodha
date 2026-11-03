@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     trading_in_play_max_price: float | None = None
     trading_in_play_min_sessions: int | None = None
     trading_in_play_exclude: str = ""  # comma-separated symbols the screener never picks (e.g. index ETFs)
+    # rank "noise" only: the breakout's distance beyond its band (sigmas), its close beyond VWAP (%) and the open's
+    # gap in its direction (%) must exceed these.
+    trading_in_play_min_noise_strength: float | None = None
+    trading_in_play_min_vwap_ext_pct: float | None = None
+    trading_in_play_min_trend_gap_pct: float | None = None
     # The stock pool's checks. Unset = the TRADING_IN_PLAY_ ones. Set them looser when several traders share the
     # pool: each screener still applies its own TRADING_IN_PLAY_ checks when it picks the day's stocks.
     pool_min_turnover_cr: float | None = None

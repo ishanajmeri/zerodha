@@ -127,6 +127,13 @@ def noise_strength(close, day_open, prev_close, sigma):
     return pd.Series(side, index=close.index), pd.Series(strength, index=close.index)
 
 
+def breakout_follow_through(close, vwap, gap_pct, side):
+    """(vwap_ext_pct, trend_gap_pct) for a breakout to `side` (+1/-1): how far, in %, the close is beyond VWAP,
+    and how far the day opened beyond the previous close, both measured in the breakout's direction.
+    Works on scalars or Series."""
+    return (close / vwap - 1) * 100 * side, gap_pct * side
+
+
 def _daily_stats(df: pd.DataFrame, daily: pd.DataFrame, range_sessions: int, drift_sessions: int,
                  drift_exit: time) -> pd.DataFrame:
     """Per session (rows of `daily`), the context it hands the next session; session_context shifts it by one."""

@@ -142,7 +142,8 @@ def _in_play(args):
                         max_market_gap_pct=args.in_play_max_market_gap, market_symbol=args.market_symbol,
                         min_turnover_cr=args.in_play_min_turnover, min_price=args.in_play_min_price,
                         max_price=args.in_play_max_price, min_sessions=args.in_play_min_sessions,
-                        exclude_symbols=tuple(s.strip().upper() for s in args.in_play_exclude.split(",") if s.strip()))
+                        exclude_symbols=tuple(s.strip().upper() for s in args.in_play_exclude.split(",") if s.strip()),
+                        min_noise_strength=args.in_play_min_noise_strength, min_vwap_ext_pct=args.in_play_min_vwap_ext, min_trend_gap_pct=args.in_play_min_trend_gap)
 
 
 def _cmd_backtest(args) -> None:
@@ -248,6 +249,12 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--in-play-max-price", type=float, help="skip stocks whose previous close is above this (₹)")
         p.add_argument("--in-play-min-sessions", type=int, help="skip stocks with fewer sessions of history")
         p.add_argument("--in-play-exclude", default="", help="comma-separated symbols the screener never picks")
+        p.add_argument("--in-play-min-noise-strength", type=float,
+                       help="rank noise: skip breakouts less than this many sigmas beyond their band")
+        p.add_argument("--in-play-min-vwap-ext", type=float,
+                       help="rank noise: skip breakouts closing less than this %% beyond VWAP")
+        p.add_argument("--in-play-min-trend-gap", type=float,
+                       help="rank noise: skip breakouts whose open gapped no more than this %% their way")
 
     bt = sub.add_parser("backtest", help="backtest one strategy configuration")
     research_args(bt)

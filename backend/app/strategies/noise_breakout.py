@@ -1,6 +1,6 @@
 import math
 
-from app.research.indicators import noise_bands, noise_strength
+from app.research.indicators import breakout_follow_through, noise_bands, noise_strength
 from app.strategies.base import EXIT, Signal, Strategy, is_missing
 
 SESSION_OPEN_MIN = 9 * 60 + 15
@@ -13,29 +13,42 @@ class NoiseBreakout(Strategy):
     close of the entry bar (bar 5, 09:40-09:45), a stock above max(open, prev close) x (1 + sigma) goes long,
     below min(open, prev close) x (1 - sigma) short. Score = distance beyond the band in sigmas.
 
-    Meant to run with the in-play screener ranking the same way (rank_by="noise", select_bar=6, top_n=1),
-    so only the day's strongest breakout trades, and with FORCE_EXIT_BY=15:15.
+    Only clear breakouts with follow-through trade: at least min_strength sigmas beyond the band (on most days
+    only the strongest few stocks are), the entry bar closing at least min_vwap_ext_pct beyond VWAP, and
+    the day opened more than min_trend_gap_pct beyond the previous close in the breakout's direction (a long
+    needs a gap up, a short a gap down). Most of the losers were breakouts that hugged VWAP or went against
+    the gap.
+
+    Meant to run with the in-play screener ranking the same way (rank_by="noise", select_bar=6, top_n=1) and
+    applying the same three filters, so the day's strongest breakout that passes them trades, and with
+    FORCE_EXIT_BY=15:15.
 
     Exits: a stop_pct stop; every check_minutes from the open, the paper's trail (a long closes when a check
     bar closes below max(upper band, VWAP), a short above min(lower band, VWAP)); once a bar closes
-    breakeven_trigger_pct in profit, the stop moves to entry + breakeven_offset_pct (about the costs); and
-    once a bar closes giveback_trigger_pct in profit, the stop keeps all but giveback_pct of the best close's
-    gain, so a big winner can't round-trip to the band/VWAP check.
-    Backtest on Kite 5m, Feb 2025-Oct 2026, ₹40k notional, trader-noise settings: +₹27.5k after costs
-    (without the giveback stop +₹20.1k), win 41.4%, 2025 +₹3.9k, 2026 +₹23.5k; the profit still comes from
-    a few large winners.
+    breakeven_trigger_pct in profit, the stop moves to entry + breakeven_offset_pct (a small locked-in profit
+    after costs); and once a bar closes giveback_trigger_pct in profit, the stop keeps all but giveback_pct
+    of the best close's gain, so a big winner can't round-trip to the band/VWAP check.
+    Backtest on Kite 5m, ₹40k notional, trader-noise settings, Jan-Oct 2026: +₹27.2k after costs from 72
+    trades in 205 sessions, win 70.8%, profit factor 2.8, max drawdown ₹2.5k (v2, every day's top breakout:
+    +₹23.6k, win 42%, drawdown ₹6.9k). Mar-Dec 2025, not used to pick the settings: +₹8.1k, win 69.2%
+    (v2 +₹1.4k). Nearby settings hold up (1.25-1.75% beyond VWAP: 65-72% win in 2026); a later lock
+    (1.2% -> +0.5%) made more in 2026 (+₹33.4k) but won only 59.6% in 2025.
     """
 
     key = "noise_breakout"
-    version = "2"
+    version = "4"
     uses_indicators = False
     defaults = {
         "entry_bar": 5,
         "check_minutes": 30,
         "stop_pct": 2.0,
+        # None = no filter
+        "min_strength": 2.0,
+        "min_vwap_ext_pct": 1.5,
+        "min_trend_gap_pct": 0.0,
         # None = no breakeven stop
-        "breakeven_trigger_pct": 1.5,
-        "breakeven_offset_pct": 0.15,
+        "breakeven_trigger_pct": 0.8,
+        "breakeven_offset_pct": 0.3,
         # None = no giveback stop
         "giveback_trigger_pct": 3.0,
         "giveback_pct": 30.0,
@@ -49,10 +62,19 @@ class NoiseBreakout(Strategy):
         side, strength = noise_strength(bar.close, bar.day_open, bar.prev_close, bar.noise_sigma)
         if side == 0 or math.isnan(strength):
             return None
-        k = self.params["stop_pct"] / 100
+        p = self.params
+        if is_missing(bar.vwap, bar.gap_pct):
+            return None
+        ext, trend_gap = breakout_follow_through(bar.close, bar.vwap, bar.gap_pct, side)
+        if (p["min_strength"] is not None and strength < p["min_strength"]) or \
+                (p["min_vwap_ext_pct"] is not None and not ext >= p["min_vwap_ext_pct"]) or \
+                (p["min_trend_gap_pct"] is not None and not trend_gap > p["min_trend_gap_pct"]):
+            return None
+        k = p["stop_pct"] / 100
         stop = bar.close * (1 - k) if side == 1 else bar.close * (1 + k)
         return Signal("long" if side == 1 else "short", stop, None, strength,
-                      {"noise_sigma": float(bar.noise_sigma), "strength": round(strength, 3)})
+                      {"noise_sigma": float(bar.noise_sigma), "strength": round(strength, 3),
+                       "vwap_ext_pct": round(float(ext), 3), "trend_gap_pct": round(float(trend_gap), 3)})
 
     def manage(self, bar, position, state):
         long = position.side == "long"

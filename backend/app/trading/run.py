@@ -90,7 +90,10 @@ def in_play_from_settings() -> InPlayFilter:
                         min_price=settings.trading_in_play_min_price,
                         max_price=settings.trading_in_play_max_price,
                         min_sessions=settings.trading_in_play_min_sessions,
-                        exclude_symbols=tuple(settings.trading_in_play_exclude_list))
+                        exclude_symbols=tuple(settings.trading_in_play_exclude_list),
+                        min_noise_strength=settings.trading_in_play_min_noise_strength,
+                        min_vwap_ext_pct=settings.trading_in_play_min_vwap_ext_pct,
+                        min_trend_gap_pct=settings.trading_in_play_min_trend_gap_pct)
 
 
 def pool_filter_from_settings() -> InPlayFilter:

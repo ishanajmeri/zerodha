@@ -11,7 +11,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from app.research.indicators import noise_strength
+from app.research.indicators import breakout_follow_through, noise_strength
 
 
 @dataclass(frozen=True)
@@ -43,6 +43,12 @@ class InPlayFilter:
     min_sessions: int | None = None
     # Never select these (e.g. index ETFs such as NIFTYBEES, which sit in the liquid pool).
     exclude_symbols: tuple[str, ...] = ()
+    # rank_by="noise" only: skip breakouts less than min_noise_strength sigmas beyond their band, those closing
+    # less than min_vwap_ext_pct beyond VWAP in their direction, and those whose day didn't open more than
+    # min_trend_gap_pct beyond the previous close in their direction.
+    min_noise_strength: float | None = None
+    min_vwap_ext_pct: float | None = None
+    min_trend_gap_pct: float | None = None
 
     def describe(self) -> dict:
         return asdict(self)
@@ -69,6 +75,16 @@ def stock_checks(rows: pd.DataFrame, flt: InPlayFilter) -> dict[str, pd.Series]:
         checks[f"≥ {flt.min_sessions} sessions of history"] = rows["sessions_before"] >= flt.min_sessions
     if flt.exclude_symbols:
         checks["not excluded"] = ~rows["symbol"].isin(flt.exclude_symbols)
+    if flt.rank_by == "noise" and (flt.min_noise_strength is not None or flt.min_vwap_ext_pct is not None
+                                   or flt.min_trend_gap_pct is not None):
+        side, strength = noise_strength(rows["close"], rows["day_open"], rows["prev_close"], rows["noise_sigma"])
+        if flt.min_noise_strength is not None:
+            checks[f"≥ {flt.min_noise_strength:g} sigmas beyond the band"] = strength >= flt.min_noise_strength
+        ext, trend_gap = breakout_follow_through(rows["close"], rows["vwap"], rows["gap_pct"], side)
+        if flt.min_vwap_ext_pct is not None:
+            checks[f"≥ {flt.min_vwap_ext_pct:g}% beyond VWAP"] = ext >= flt.min_vwap_ext_pct
+        if flt.min_trend_gap_pct is not None:
+            checks[f"gap > {flt.min_trend_gap_pct:g}% with the breakout"] = trend_gap > flt.min_trend_gap_pct
     return checks
 
 

@@ -73,8 +73,13 @@ services:
       NO_NEW_ENTRIES_AFTER: "15:00"
       EXIT_WARNING_AT: "15:10"
       FORCE_EXIT_BY: "15:15"
-      # Screener: after the 09:40 bar, the one stock furthest outside its noise band.
+      # Screener: after the 09:40 bar, the one stock furthest outside its noise band among those at least 2 sigmas
+      # outside it, 1.5% beyond VWAP, that gapped the breakout's way (the strategy's own filters; on about two
+      # days in three nothing qualifies and the trader sits out).
       TRADING_IN_PLAY_TOP: "1"
+      TRADING_IN_PLAY_MIN_NOISE_STRENGTH: "2"
+      TRADING_IN_PLAY_MIN_VWAP_EXT_PCT: "1.5"
+      TRADING_IN_PLAY_MIN_TREND_GAP_PCT: "0"
       TRADING_IN_PLAY_BAR: "6"
       TRADING_IN_PLAY_MIN_RVOL: "0"
       TRADING_IN_PLAY_RANK: noise
