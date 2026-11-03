@@ -194,6 +194,22 @@ def test_stale_data_blocks_new_entries():
     assert any(e["rule"] == "market_data" and e["severity"] == "critical" for e in store.risk_events)
 
 
+def test_borrowed_capital_only_while_a_lender_is_idle():
+    sig = {("X", at(10, 40)): Signal("short", 101.0, None)}
+    sess, store = make_session(sig, allow_shorts=True, short_eligible=True)
+    sess.share_capital_with = ("drift_short", "noise_breakout")
+    store.other_traders_in = {"drift_short"}  # noise_breakout's capital is free today
+    feed_bar(sess, "X", at(10, 40), 100, 100.5, 99.8, 100)
+    assert list(sess.pending) == ["X"]
+
+    sess, store = make_session(sig, allow_shorts=True, short_eligible=True)
+    sess.share_capital_with = ("drift_short", "noise_breakout")
+    store.other_traders_in = {"drift_short", "noise_breakout"}
+    feed_bar(sess, "X", at(10, 40), 100, 100.5, 99.8, 100)
+    assert not sess.pending
+    assert next(iter(store.signals.values()))["reason"] == "capital_in_use"
+
+
 def test_pending_entry_expires_without_ticks():
     sess, store = make_session({("X", at(9, 30)): Signal("long", 99.0, 2.0)})
     feed_bar(sess, "X", at(9, 30), 100, 100.5, 99.8, 100)

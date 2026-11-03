@@ -97,6 +97,7 @@ class PaperSession:
         history: pd.DataFrame | None = None,
         allow_shorts: bool = False,
         in_play: InPlayFilter | None = None,
+        share_capital_with: tuple[str, ...] = (),
     ):
         self.strategy = strategy
         self.instruments = instruments
@@ -108,6 +109,9 @@ class PaperSession:
         self.costs = costs or CostModel()
         self.allow_shorts = allow_shorts
         self.in_play = in_play
+        # Strategy keys of the traders whose capital this one borrows: it takes no new entry on a day when every
+        # one of them has already opened a position.
+        self.share_capital_with = share_capital_with
         # Set while missed bars are being back-filled after a mid-session start.
         self.hold_selection = False
         self.latest_features: dict[str, pd.DataFrame] = {}  # last bar's features per symbol
@@ -250,6 +254,9 @@ class PaperSession:
         else:
             reject = entry_block_reason(self.risk, bar_end.time(), self.day_trades[session_date],
                                         self.day_net[session_date], len(self.open))
+            if reject is None and self.share_capital_with and set(self.share_capital_with) <= \
+                    self.store.strategies_with_positions(session_date, self.share_capital_with):
+                reject = "capital_in_use"
         signal_id = self.store.insert_signal(
             inst.instrument_id, self.strategy.describe(), session_date, sig.side, self.timeframe, bar.close,
             sig.stop, sig.score, {**sig.reason, "target_r": sig.target_r}, bar_end,

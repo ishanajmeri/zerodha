@@ -402,6 +402,40 @@ def test_drift_short_structure_stop_sits_above_the_first_candle():
     assert t.stop == pytest.approx(101.0)
 
 
+def test_drift_short_locks_in_profit_in_steps():
+    # short at 100 (09:20); the 09:25 bar closes 0.5% down -> stop to 99.8; a rally then stops it out in profit
+    rows = flat(2) + [(100, 100.1, 99.4, 99.5), (99.5, 101, 99.5, 100.8)] + flat(71, 100.8)
+    (t,) = run_backtest(make_bars("X", rows), build_strategy("drift_short"), RISK, NO_SLIP).trades
+    assert t.exit_reason == "stop" and t.exit_price == pytest.approx(99.8) and t.gross_pnl > 0
+    # 0.9% down -> the second step holds the stop at 99.6, even after a close back inside the first step
+    rows = flat(2) + [(100, 100.1, 99.0, 99.1), (99.1, 99.7, 99.1, 99.5), (99.5, 101, 99.5, 100.8)] + flat(70, 100.8)
+    (t,) = run_backtest(make_bars("X", rows), build_strategy("drift_short"), RISK, NO_SLIP).trades
+    assert t.exit_reason == "stop" and t.exit_price == pytest.approx(99.6)
+    (t,) = run_backtest(make_bars("X", rows), build_strategy("drift_short", lock_steps=[], stop_pct=2.0), RISK,
+                        NO_SLIP).trades
+    assert t.exit_reason == "time_exit"  # without the lock it rides back up
+
+
+def test_drift_short_skips_a_first_bar_closing_above_vwap():
+    rows = [(99, 100.6, 99, 100.5)] + flat(74, 100.5)  # closes ~0.47% above its VWAP (typical price ~100.03)
+    assert run_backtest(make_bars("X", rows), build_strategy("drift_short"), RISK, NO_SLIP).trades == []
+    assert run_backtest(make_bars("X", rows), build_strategy("drift_short", max_vwap_ext_pct=None), RISK,
+                        NO_SLIP).trades
+
+
+def test_max_change_filter_skips_stocks_already_up_on_the_day():
+    from app.research.universe import InPlayFilter, select_in_play
+
+    bars = pd.concat([_drifting("DOWN", -0.01), _drifting("FLAT", 0.0)], ignore_index=True)
+    frame = pd.concat([add_features(g) for _, g in bars.groupby("symbol")])
+    last = frame["session_date"].max()
+    up = (frame["session_date"] == last) & (frame["symbol"] == "DOWN")
+    frame.loc[up, "close"] = frame.loc[up, "prev_close"] * 1.02  # DOWN is 2% above yesterday's close
+    flt = InPlayFilter(top_n=1, min_rvol=0, rank_by="drift", max_drift_pct=-0.10)
+    assert select_in_play(frame, flt)[last] == ["DOWN"]
+    assert last not in select_in_play(frame, InPlayFilter(**{**flt.describe(), "max_change_pct": 1.1}))
+
+
 def test_no_pick_reason_names_the_market_gap_or_the_tightest_filter():
     from app.research.universe import InPlayFilter, candidates, no_pick_reason
 

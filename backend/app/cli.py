@@ -143,7 +143,10 @@ def _in_play(args):
                         min_turnover_cr=args.in_play_min_turnover, min_price=args.in_play_min_price,
                         max_price=args.in_play_max_price, min_sessions=args.in_play_min_sessions,
                         exclude_symbols=tuple(s.strip().upper() for s in args.in_play_exclude.split(",") if s.strip()),
-                        min_noise_strength=args.in_play_min_noise_strength, min_vwap_ext_pct=args.in_play_min_vwap_ext, min_trend_gap_pct=args.in_play_min_trend_gap)
+                        min_noise_strength=args.in_play_min_noise_strength, min_vwap_ext_pct=args.in_play_min_vwap_ext,
+                        max_day_return_pct=args.in_play_max_day_return, max_range_pos=args.in_play_max_range_pos,
+                        max_vwap_ext_pct=args.in_play_max_vwap_ext, min_trend_gap_pct=args.in_play_min_trend_gap,
+                        max_change_pct=args.in_play_max_change)
 
 
 def _cmd_backtest(args) -> None:
@@ -253,6 +256,13 @@ def main(argv: list[str] | None = None) -> None:
                        help="rank noise: skip breakouts less than this many sigmas beyond their band")
         p.add_argument("--in-play-min-vwap-ext", type=float,
                        help="rank noise: skip breakouts closing less than this %% beyond VWAP")
+        p.add_argument("--in-play-max-day-return", type=float,
+                       help="skip stocks closing above this %% from the day's open (e.g. -3)")
+        p.add_argument("--in-play-max-range-pos", type=float,
+                       help="skip stocks above this position in the day's range (0 = low, 1 = high)")
+        p.add_argument("--in-play-max-vwap-ext", type=float, help="skip stocks closing above this %% from VWAP")
+        p.add_argument("--in-play-max-change", type=float,
+                       help="skip stocks closing more than this %% above the previous close")
         p.add_argument("--in-play-min-trend-gap", type=float,
                        help="rank noise: skip breakouts whose open gapped no more than this %% their way")
 

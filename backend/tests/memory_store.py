@@ -14,6 +14,7 @@ class MemoryStore:
         self.risk_events: list[dict] = []
         self.adopted: list = []
         self.stop_updates: list = []
+        self.other_traders_in: set[str] = set()  # strategy keys whose traders opened a position today
 
     def insert_signal(self, instrument_id, strategy, session_date, side, timeframe, entry_reference, stop, score,
                       rationale, created_at, status, decision_reason):
@@ -21,6 +22,9 @@ class MemoryStore:
         self.signals[sid] = {"side": side, "status": status, "reason": decision_reason, "stop": stop,
                              "created_at": created_at}
         return sid
+
+    def strategies_with_positions(self, session_date, strategy_keys):
+        return self.other_traders_in & set(strategy_keys)
 
     def set_signal_status(self, signal_id, status, reason=None):
         self.signals[signal_id]["status"] = status

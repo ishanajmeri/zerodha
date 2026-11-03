@@ -1,7 +1,7 @@
 import math
 
 from app.research.indicators import breakout_follow_through, noise_bands, noise_strength
-from app.strategies.base import EXIT, Signal, Strategy, is_missing
+from app.strategies.base import EXIT, Signal, Strategy, is_missing, profit_lock_stop
 
 SESSION_OPEN_MIN = 9 * 60 + 15
 
@@ -86,16 +86,5 @@ class NoiseBreakout(Strategy):
             upper, lower = noise_bands(bar.day_open, bar.prev_close, bar.noise_sigma)
             if (long and bar.close < max(upper, bar.vwap)) or (not long and bar.close > min(lower, bar.vwap)):
                 return EXIT
-        entry = position.entry_price
-        gain = (bar.close / entry - 1) * 100 * (1 if long else -1)
-        if position.bars_held == 1:
-            state.pop("best_gain", None)  # a previous position in this symbol today
-        best = state["best_gain"] = max(state.get("best_gain", gain), gain)
-        keep = None  # % gain the stop locks in
-        if p["breakeven_trigger_pct"] is not None and gain >= p["breakeven_trigger_pct"]:
-            keep = p["breakeven_offset_pct"]
-        if p["giveback_trigger_pct"] is not None and best >= p["giveback_trigger_pct"]:
-            keep = max(keep or 0.0, best * (1 - p["giveback_pct"] / 100))
-        if keep is None:
-            return None
-        return entry * (1 + keep / 100) if long else entry * (1 - keep / 100)
+        return profit_lock_stop(position, bar.close, state, p["breakeven_trigger_pct"], p["breakeven_offset_pct"],
+                                p["giveback_trigger_pct"], p["giveback_pct"])

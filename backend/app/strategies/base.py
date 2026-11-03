@@ -28,6 +28,27 @@ class PositionView:
 EXIT = "exit"  # returned by Strategy.manage to close at the next opportunity
 
 
+def profit_lock_stop(position: PositionView, close: float, state: dict, breakeven_trigger_pct: float | None,
+                     breakeven_offset_pct: float, giveback_trigger_pct: float | None, giveback_pct: float):
+    """The stop that locks in profit, or None: once a bar closes breakeven_trigger_pct in profit, entry +
+    breakeven_offset_pct; once one closes giveback_trigger_pct in profit, all but giveback_pct of the best
+    close's gain. Keeps the best gain in `state` (per symbol and session)."""
+    long = position.side == "long"
+    entry = position.entry_price
+    gain = (close / entry - 1) * 100 * (1 if long else -1)
+    if position.bars_held == 1:
+        state.pop("best_gain", None)  # a previous position in this symbol today
+    best = state["best_gain"] = max(state.get("best_gain", gain), gain)
+    keep = None  # % gain the stop locks in
+    if breakeven_trigger_pct is not None and gain >= breakeven_trigger_pct:
+        keep = breakeven_offset_pct
+    if giveback_trigger_pct is not None and best >= giveback_trigger_pct:
+        keep = max(keep or 0.0, best * (1 - giveback_pct / 100))
+    if keep is None:
+        return None
+    return entry * (1 + keep / 100) if long else entry * (1 - keep / 100)
+
+
 @dataclass(frozen=True)
 class Signal:
     side: str  # "long" | "short"

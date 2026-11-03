@@ -255,6 +255,19 @@ class PaperStore:
             ).fetchone()
         return {"positions": positions, "closed_trades": day["trades"], "net": float(day["net"])}
 
+    def strategies_with_positions(self, session_date: date, strategy_keys) -> set[str]:
+        """Which of these strategies' live-data traders have opened a position on `session_date`."""
+        with connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT DISTINCT r.strategy_key
+                FROM positions p JOIN paper_runs r ON r.id = p.run_id
+                WHERE r.kind = 'live_data' AND r.strategy_key = ANY(%s) AND p.session_date = %s
+                """,
+                (list(strategy_keys), session_date),
+            ).fetchall()
+        return {r["strategy_key"] for r in rows}
+
     def adopt_position(self, position_id: uuid.UUID) -> None:
         """Move a recovered open position to this run so it is managed and closed here."""
         with connect() as conn:

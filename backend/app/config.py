@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     trading_builds_pool: bool = True
     trading_strategy: str = "drift_short"
     trading_strategy_params: str = "{}"  # JSON object of strategy parameters
+    # Comma-separated strategy keys whose traders lend this one their capital: no new entry on a day when every
+    # one of them has already opened a position (e.g. laggard_short borrowing drift_short's or noise_breakout's).
+    trading_share_capital_with: str = ""
     trading_symbols: str = ""  # comma-separated NSE symbols
     # "symbols" = trade TRADING_SYMBOLS; "liquid" = the daily pool of every liquid stock on Zerodha's MIS list,
     # rebuilt before each open. The pool needs the screener on (TRADING_IN_PLAY_TOP > 0).
@@ -53,7 +56,7 @@ class Settings(BaseSettings):
     trading_warmup_days: int = Field(default=15, ge=3, le=60)
     # Stocks-in-play screener: 0 = trade every symbol in TRADING_SYMBOLS; N = only the day's top N.
     trading_in_play_top: int = Field(default=0, ge=0, le=50)
-    trading_in_play_bar: int = Field(default=1, ge=1, le=12)  # select once this many bars have closed
+    trading_in_play_bar: int = Field(default=1, ge=1, le=74)  # select once this many bars have closed
     trading_in_play_min_rvol: float = Field(default=1.5, ge=0)
     trading_in_play_min_gap_pct: float = Field(default=0.0, ge=0)
     trading_in_play_rank: Literal["rvol", "gap", "rvol_x_gap", "drift", "noise"] = "rvol"
@@ -72,6 +75,12 @@ class Settings(BaseSettings):
     trading_in_play_min_noise_strength: float | None = None
     trading_in_play_min_vwap_ext_pct: float | None = None
     trading_in_play_min_trend_gap_pct: float | None = None
+    # Intraday losers: close vs the day's open (%), position in the day's range (0-1) and close vs VWAP (%) at most.
+    trading_in_play_max_day_return_pct: float | None = None
+    trading_in_play_max_range_pos: float | None = None
+    trading_in_play_max_vwap_ext_pct: float | None = None
+    # drift_short: close vs the previous close (%) at most.
+    trading_in_play_max_change_pct: float | None = None
     # The stock pool's checks. Unset = the TRADING_IN_PLAY_ ones. Set them looser when several traders share the
     # pool: each screener still applies its own TRADING_IN_PLAY_ checks when it picks the day's stocks.
     pool_min_turnover_cr: float | None = None
@@ -90,6 +99,10 @@ class Settings(BaseSettings):
     @property
     def trading_symbol_list(self) -> list[str]:
         return [s.strip().upper() for s in self.trading_symbols.split(",") if s.strip()]
+
+    @property
+    def trading_share_capital_with_list(self) -> list[str]:
+        return [s.strip() for s in self.trading_share_capital_with.split(",") if s.strip()]
 
     @property
     def trading_in_play_exclude_list(self) -> list[str]:

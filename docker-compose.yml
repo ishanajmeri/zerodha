@@ -89,6 +89,56 @@ services:
       TRADING_IN_PLAY_MAX_DRIFT_PCT: none
       TRADING_IN_PLAY_MIN_SIGNED_GAP_PCT: none
       TRADING_IN_PLAY_MAX_MARKET_GAP_PCT: none
+      TRADING_IN_PLAY_MAX_CHANGE_PCT: none
+      TRADING_IN_PLAY_MAX_VWAP_EXT_PCT: none
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+
+  trader-laggard:
+    # Third paper trader: laggard_short on borrowed capital. It owns no money of its own: it trades ₹40k only on
+    # days drift_short (`trader`) or noise_breakout (`trader-noise`) has opened no position by 10:45, so the
+    # three never hold more than the ₹80k the other two have. Backtest with this rule, ₹80k in total:
+    # 2026 +₹37.6k (drift + noise alone +₹33.1k), Mar-Dec 2025 +₹24.0k (+₹15.1k).
+    build:
+      context: ./backend
+    container_name: trading-bot-trader-laggard
+    restart: unless-stopped
+    command: ["python", "-m", "app.trading.run", "live"]
+    env_file:
+      - .env
+    environment:
+      TRADER_NAME: trader-laggard
+      TRADING_BUILDS_POOL: "false"  # waits for the pool `trader` builds
+      TRADING_STRATEGY: laggard_short
+      TRADING_STRATEGY_PARAMS: "{}"
+      TRADING_SHARE_CAPITAL_WITH: drift_short,noise_breakout
+      STARTING_CAPITAL_INR: "40000"
+      RISK_PER_TRADE_INR: "600"  # 1.5% stop on ₹40k notional
+      MAX_RISK_PER_TRADE_INR: "600"
+      MAX_DAILY_LOSS_INR: "800"
+      MAX_TRADES_PER_DAY: "1"
+      MAX_OPEN_POSITIONS: "1"
+      NO_NEW_ENTRIES_AFTER: "15:00"
+      EXIT_WARNING_AT: "15:10"
+      FORCE_EXIT_BY: "15:15"
+      # Screener: after the 10:40 bar, among stocks down 3%+ from the open, in the bottom quarter of the day's
+      # range and 1.5%+ below VWAP, the one with the heaviest relative volume.
+      TRADING_IN_PLAY_TOP: "1"
+      TRADING_IN_PLAY_BAR: "18"
+      TRADING_IN_PLAY_MIN_RVOL: "0"
+      TRADING_IN_PLAY_RANK: rvol
+      TRADING_IN_PLAY_MAX_DAY_RETURN_PCT: "-3"
+      TRADING_IN_PLAY_MAX_RANGE_POS: "0.25"
+      TRADING_IN_PLAY_MAX_VWAP_EXT_PCT: "-1.5"
+      TRADING_IN_PLAY_MIN_TURNOVER_CR: "100"
+      TRADING_IN_PLAY_MAX_PRICE: "40000"
+      TRADING_IN_PLAY_EXCLUDE: NIFTYBEES,BANKBEES,JUNIORBEES
+      TRADING_IN_PLAY_MAX_DRIFT_PCT: none
+      TRADING_IN_PLAY_MIN_SIGNED_GAP_PCT: none
+      TRADING_IN_PLAY_MAX_MARKET_GAP_PCT: none
+      TRADING_IN_PLAY_MAX_CHANGE_PCT: none
     stop_grace_period: 30s
     depends_on:
       db:

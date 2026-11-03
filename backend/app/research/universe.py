@@ -49,6 +49,14 @@ class InPlayFilter:
     min_noise_strength: float | None = None
     min_vwap_ext_pct: float | None = None
     min_trend_gap_pct: float | None = None
+    # Intraday losers (laggard_short): skip stocks closing above this % from the day's open (e.g. -3.0 = only
+    # stocks down 3%+), above this position in the day's range so far (0 = at the low, 1 = at the high), and
+    # above this % from VWAP (e.g. -1.5 = at least 1.5% below it).
+    max_day_return_pct: float | None = None
+    max_range_pos: float | None = None
+    max_vwap_ext_pct: float | None = None
+    # Skip stocks closing more than this % above the previous close (drift_short: already rallying).
+    max_change_pct: float | None = None
 
     def describe(self) -> dict:
         return asdict(self)
@@ -75,6 +83,18 @@ def stock_checks(rows: pd.DataFrame, flt: InPlayFilter) -> dict[str, pd.Series]:
         checks[f"≥ {flt.min_sessions} sessions of history"] = rows["sessions_before"] >= flt.min_sessions
     if flt.exclude_symbols:
         checks["not excluded"] = ~rows["symbol"].isin(flt.exclude_symbols)
+    if flt.max_day_return_pct is not None:
+        checks[f"day return ≤ {flt.max_day_return_pct:g}%"] = \
+            (rows["close"] / rows["day_open"] - 1) * 100 <= flt.max_day_return_pct
+    if flt.max_range_pos is not None:
+        span = rows["day_high"] - rows["day_low"]
+        checks[f"in the bottom {flt.max_range_pos:g} of the day's range"] = \
+            (span > 0) & ((rows["close"] - rows["day_low"]) / span <= flt.max_range_pos)
+    if flt.max_vwap_ext_pct is not None:
+        checks[f"≤ {flt.max_vwap_ext_pct:g}% from VWAP"] = (rows["close"] / rows["vwap"] - 1) * 100 <= flt.max_vwap_ext_pct
+    if flt.max_change_pct is not None:
+        checks[f"≤ {flt.max_change_pct:g}% above the previous close"] = \
+            (rows["close"] / rows["prev_close"] - 1) * 100 <= flt.max_change_pct
     if flt.rank_by == "noise" and (flt.min_noise_strength is not None or flt.min_vwap_ext_pct is not None
                                    or flt.min_trend_gap_pct is not None):
         side, strength = noise_strength(rows["close"], rows["day_open"], rows["prev_close"], rows["noise_sigma"])

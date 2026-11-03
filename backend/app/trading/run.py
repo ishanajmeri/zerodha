@@ -93,7 +93,11 @@ def in_play_from_settings() -> InPlayFilter:
                         exclude_symbols=tuple(settings.trading_in_play_exclude_list),
                         min_noise_strength=settings.trading_in_play_min_noise_strength,
                         min_vwap_ext_pct=settings.trading_in_play_min_vwap_ext_pct,
-                        min_trend_gap_pct=settings.trading_in_play_min_trend_gap_pct)
+                        min_trend_gap_pct=settings.trading_in_play_min_trend_gap_pct,
+                        max_day_return_pct=settings.trading_in_play_max_day_return_pct,
+                        max_range_pos=settings.trading_in_play_max_range_pos,
+                        max_vwap_ext_pct=settings.trading_in_play_max_vwap_ext_pct,
+                        max_change_pct=settings.trading_in_play_max_change_pct)
 
 
 def pool_filter_from_settings() -> InPlayFilter:
@@ -164,7 +168,8 @@ def build_session(store: PaperStore, kind: str, day: date, replay_date: date | N
     store.create_run(kind, strategy.describe(), symbols, tf, risk, replay_date)
     in_play = in_play_from_settings() if settings.trading_in_play_top else None
     session = PaperSession(strategy, instruments, risk, OrderManager(build_executor(costs), store), store, tf, costs,
-                           history, allow_shorts=settings.allow_short_selling, in_play=in_play)
+                           history, allow_shorts=settings.allow_short_selling, in_play=in_play,
+                           share_capital_with=tuple(settings.trading_share_capital_with_list))
     tokens = {int(r["instrument_token"]): s for s, r in rows.items()}
     return session, tokens
 
