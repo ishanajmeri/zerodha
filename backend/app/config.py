@@ -80,6 +80,12 @@ class Settings(BaseSettings):
     trading_in_play_max_vwap_ext_pct: float | None = None
     # drift_short: close vs the previous close (%) at most.
     trading_in_play_max_change_pct: float | None = None
+    # momentum_long: close vs the day's open (%) within these, position in the day's range (0-1) and close vs
+    # VWAP (%) at least these.
+    trading_in_play_min_day_return_pct: float | None = None
+    trading_in_play_max_day_return_pct: float | None = None
+    trading_in_play_min_range_pos: float | None = None
+    trading_in_play_min_close_vwap_pct: float | None = None
     # The market (TRADING_MARKET_SYMBOL) at most this % from its open at the selection bar (drift_late: 0).
     trading_in_play_max_market_day_return_pct: float | None = None
     # The stock pool's checks. Unset = the TRADING_IN_PLAY_ ones. Set them looser when several traders share the

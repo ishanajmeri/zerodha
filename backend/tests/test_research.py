@@ -491,3 +491,30 @@ def test_drift_late_enters_only_on_the_1010_bar():
     assert sig.side == "short" and sig.limit_price == 100.0 and sig.target_r == 2.0
     assert sig.stop == pytest.approx(101.0)  # structure stop: at least 1% above the close
     assert s.on_bar(SimpleNamespace(**{**vars(bar(11)), "vwap": 99.9}), {}) is None  # above VWAP
+
+
+def test_momentum_long_buys_a_strong_leader_on_the_1040_bar_only():
+    from types import SimpleNamespace
+
+    s = build_strategy("momentum_long")
+    bar = lambda i, **kw: SimpleNamespace(**{**dict(bar_index=i, close=101.5, day_open=100.0, day_high=101.6,  # noqa: E731
+                                               day_low=99.5, vwap=100.8, rvol=3.0), **kw})
+    assert s.on_bar(bar(16), {}) is None and s.on_bar(bar(18), {}) is None
+    sig = s.on_bar(bar(17), {})
+    assert sig.side == "long" and sig.stop == pytest.approx(101.5 * 0.98) and sig.target_r is None and sig.score == 3.0
+    assert s.on_bar(bar(17, close=100.3), {}) is None  # up only 0.3% from the open
+    assert s.on_bar(bar(17, close=100.7, day_high=102.5), {}) is None  # low in the day's range
+    assert s.on_bar(bar(17, vwap=101.6), {}) is None  # below VWAP
+
+
+def test_intraday_leader_screen():
+    from app.research.universe import InPlayFilter, candidates
+
+    rows = pd.DataFrame({
+        "symbol": ["LEAD", "WEAK", "LOWRANGE", "BELOWVWAP"], "session_date": [date(2026, 11, 4)] * 4,
+        "close": [101.5, 100.2, 100.7, 101.5], "day_open": [100.0] * 4, "day_high": [101.6, 100.3, 102.5, 101.6],
+        "day_low": [99.5] * 4, "vwap": [100.8, 100.0, 100.5, 101.7], "gap_pct": [0.1] * 4, "rvol": [3.0] * 4,
+        "prev_close": [99.9] * 4})
+    flt = InPlayFilter(top_n=1, min_rvol=2.5, rank_by="rvol", min_day_return_pct=0.5, max_day_return_pct=6,
+                       min_range_pos=0.7, min_close_vwap_pct=0)
+    assert candidates(rows, flt).notna().tolist() == [True, False, False, False]

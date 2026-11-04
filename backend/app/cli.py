@@ -146,7 +146,9 @@ def _in_play(args):
                         min_noise_strength=args.in_play_min_noise_strength, min_vwap_ext_pct=args.in_play_min_vwap_ext,
                         max_vwap_ext_pct=args.in_play_max_vwap_ext, min_trend_gap_pct=args.in_play_min_trend_gap,
                         max_change_pct=args.in_play_max_change,
-                        max_market_day_return_pct=args.in_play_max_market_day_return)
+                        max_market_day_return_pct=args.in_play_max_market_day_return,
+                        min_day_return_pct=args.in_play_min_day_return, max_day_return_pct=args.in_play_max_day_return,
+                        min_range_pos=args.in_play_min_range_pos, min_close_vwap_pct=args.in_play_min_close_vwap)
 
 
 def _cmd_backtest(args) -> None:
@@ -257,6 +259,11 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--in-play-min-vwap-ext", type=float,
                        help="rank noise: skip breakouts closing less than this %% beyond VWAP")
         p.add_argument("--in-play-max-vwap-ext", type=float, help="skip stocks closing above this %% from VWAP")
+        p.add_argument("--in-play-min-day-return", type=float, help="skip stocks below this %% from the day's open")
+        p.add_argument("--in-play-max-day-return", type=float, help="skip stocks above this %% from the day's open")
+        p.add_argument("--in-play-min-range-pos", type=float,
+                       help="skip stocks below this position in the day's range (0 = low, 1 = high)")
+        p.add_argument("--in-play-min-close-vwap", type=float, help="skip stocks not more than this %% above VWAP")
         p.add_argument("--in-play-max-market-day-return", type=float,
                        help="skip days when --market-symbol is above this %% from its open at the selection bar")
         p.add_argument("--in-play-max-change", type=float,

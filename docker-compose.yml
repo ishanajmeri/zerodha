@@ -124,6 +124,56 @@ services:
       db:
         condition: service_healthy
 
+  trader-momentum:
+    # Experimental paper trader: momentum_long on borrowed capital. At 10:45 it buys the day's heaviest-volume
+    # leader and rides it to 15:15, using noise_breakout's ₹40k on a day `trader-noise` has opened no position, or
+    # else drift_short's when neither `trader` (drift_short) nor `trader-drift-late` has. Engine backtest,
+    # Feb 2025-Oct 2026: 74% of days, win 58.3%, 2025 +₹5.6k, 2026 +₹13.4k, drawdown ₹5.8k.
+    # Fragile in research (see app/strategies/momentum_long.py): judge it on paper before trusting it.
+    build:
+      context: ./backend
+    container_name: trading-bot-trader-momentum
+    restart: unless-stopped
+    command: ["python", "-m", "app.trading.run", "live"]
+    env_file:
+      - .env
+    environment:
+      TRADER_NAME: trader-momentum
+      TRADING_BUILDS_POOL: "false"  # waits for the pool `trader` builds
+      TRADING_STRATEGY: momentum_long
+      TRADING_STRATEGY_PARAMS: "{}"
+      TRADING_SHARE_CAPITAL_WITH: noise_breakout,drift_short|drift_late
+      STARTING_CAPITAL_INR: "40000"
+      RISK_PER_TRADE_INR: "800"  # 2% stop on ₹40k notional
+      MAX_RISK_PER_TRADE_INR: "800"
+      MAX_DAILY_LOSS_INR: "800"
+      MAX_TRADES_PER_DAY: "1"
+      MAX_OPEN_POSITIONS: "1"
+      NO_NEW_ENTRIES_AFTER: "15:00"
+      EXIT_WARNING_AT: "15:10"
+      FORCE_EXIT_BY: "15:15"
+      # Screener: after the 10:40 bar, among stocks 0.5-6% above the open, in the top 30% of the day's range and
+      # above VWAP, with 2.5x their usual volume by now, the one with the heaviest relative volume.
+      TRADING_IN_PLAY_TOP: "1"
+      TRADING_IN_PLAY_BAR: "18"
+      TRADING_IN_PLAY_MIN_RVOL: "2.5"
+      TRADING_IN_PLAY_RANK: rvol
+      TRADING_IN_PLAY_MIN_DAY_RETURN_PCT: "0.5"
+      TRADING_IN_PLAY_MAX_DAY_RETURN_PCT: "6"
+      TRADING_IN_PLAY_MIN_RANGE_POS: "0.7"
+      TRADING_IN_PLAY_MIN_CLOSE_VWAP_PCT: "0"
+      TRADING_IN_PLAY_MIN_TURNOVER_CR: "50"
+      TRADING_IN_PLAY_EXCLUDE: NIFTYBEES,BANKBEES,JUNIORBEES
+      TRADING_IN_PLAY_MAX_DRIFT_PCT: none
+      TRADING_IN_PLAY_MIN_SIGNED_GAP_PCT: none
+      TRADING_IN_PLAY_MAX_MARKET_GAP_PCT: none
+      TRADING_IN_PLAY_MAX_CHANGE_PCT: none
+      TRADING_IN_PLAY_MAX_VWAP_EXT_PCT: none
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+
   scanner:
     # Breakdown scanner: every liquid MIS stock, scanned every 5 minutes from 09:30. Read-only; never trades.
     build:

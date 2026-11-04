@@ -54,6 +54,12 @@ class InPlayFilter:
     min_trend_gap_pct: float | None = None
     # Skip stocks closing more than this % above VWAP (drift_short: already bouncing).
     max_vwap_ext_pct: float | None = None
+    # Intraday leaders (momentum_long): close vs the day's open (%) within these bounds, at least this far up the
+    # day's range so far (0 = at the low, 1 = at the high), and at least this % above VWAP.
+    min_day_return_pct: float | None = None
+    max_day_return_pct: float | None = None
+    min_range_pos: float | None = None
+    min_close_vwap_pct: float | None = None
     # Skip stocks closing more than this % above the previous close (drift_short: already rallying).
     max_change_pct: float | None = None
 
@@ -82,6 +88,18 @@ def stock_checks(rows: pd.DataFrame, flt: InPlayFilter) -> dict[str, pd.Series]:
         checks[f"≥ {flt.min_sessions} sessions of history"] = rows["sessions_before"] >= flt.min_sessions
     if flt.exclude_symbols:
         checks["not excluded"] = ~rows["symbol"].isin(flt.exclude_symbols)
+    day_ret = (rows["close"] / rows["day_open"] - 1) * 100
+    if flt.min_day_return_pct is not None:
+        checks[f"day return ≥ {flt.min_day_return_pct:g}%"] = day_ret >= flt.min_day_return_pct
+    if flt.max_day_return_pct is not None:
+        checks[f"day return ≤ {flt.max_day_return_pct:g}%"] = day_ret <= flt.max_day_return_pct
+    if flt.min_range_pos is not None:
+        span = rows["day_high"] - rows["day_low"]
+        checks[f"in the top {1 - flt.min_range_pos:g} of the day's range"] = \
+            (span > 0) & ((rows["close"] - rows["day_low"]) / span >= flt.min_range_pos)
+    if flt.min_close_vwap_pct is not None:
+        checks[f"> {flt.min_close_vwap_pct:g}% above VWAP"] = \
+            (rows["close"] / rows["vwap"] - 1) * 100 > flt.min_close_vwap_pct
     if flt.max_vwap_ext_pct is not None:
         checks[f"≤ {flt.max_vwap_ext_pct:g}% from VWAP"] = (rows["close"] / rows["vwap"] - 1) * 100 <= flt.max_vwap_ext_pct
     if flt.max_change_pct is not None:
