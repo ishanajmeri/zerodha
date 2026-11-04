@@ -35,6 +35,9 @@ class InPlayFilter:
     # ...and when it opened below this, e.g. -0.5 = skip big gap-down days (the market tends to bounce back).
     min_market_gap_pct: float | None = None
     market_symbol: str | None = None
+    # Skip the whole day unless the market, at the selection bar's close, is at or below this % from its open
+    # (e.g. 0.0 = only when it is trading below its open then: a weak market for a later drift_short entry).
+    max_market_day_return_pct: float | None = None
     # Skip stocks whose average daily traded value over the last 20 sessions is below this (₹ crore).
     min_turnover_cr: float | None = None
     # Skip stocks whose previous close is outside this band (₹), and stocks with too little history.
@@ -49,11 +52,7 @@ class InPlayFilter:
     min_noise_strength: float | None = None
     min_vwap_ext_pct: float | None = None
     min_trend_gap_pct: float | None = None
-    # Intraday losers (laggard_short): skip stocks closing above this % from the day's open (e.g. -3.0 = only
-    # stocks down 3%+), above this position in the day's range so far (0 = at the low, 1 = at the high), and
-    # above this % from VWAP (e.g. -1.5 = at least 1.5% below it).
-    max_day_return_pct: float | None = None
-    max_range_pos: float | None = None
+    # Skip stocks closing more than this % above VWAP (drift_short: already bouncing).
     max_vwap_ext_pct: float | None = None
     # Skip stocks closing more than this % above the previous close (drift_short: already rallying).
     max_change_pct: float | None = None
@@ -83,13 +82,6 @@ def stock_checks(rows: pd.DataFrame, flt: InPlayFilter) -> dict[str, pd.Series]:
         checks[f"≥ {flt.min_sessions} sessions of history"] = rows["sessions_before"] >= flt.min_sessions
     if flt.exclude_symbols:
         checks["not excluded"] = ~rows["symbol"].isin(flt.exclude_symbols)
-    if flt.max_day_return_pct is not None:
-        checks[f"day return ≤ {flt.max_day_return_pct:g}%"] = \
-            (rows["close"] / rows["day_open"] - 1) * 100 <= flt.max_day_return_pct
-    if flt.max_range_pos is not None:
-        span = rows["day_high"] - rows["day_low"]
-        checks[f"in the bottom {flt.max_range_pos:g} of the day's range"] = \
-            (span > 0) & ((rows["close"] - rows["day_low"]) / span <= flt.max_range_pos)
     if flt.max_vwap_ext_pct is not None:
         checks[f"≤ {flt.max_vwap_ext_pct:g}% from VWAP"] = (rows["close"] / rows["vwap"] - 1) * 100 <= flt.max_vwap_ext_pct
     if flt.max_change_pct is not None:
@@ -130,16 +122,29 @@ def market_gap(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
     return rows.groupby("session_date")["gap_pct"].transform("median")
 
 
+def market_day_return(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
+    """Per row: its session's market move from the open to the selection bar's close, %, from `market_symbol`
+    or else the median stock; NaN without data."""
+    ret = (rows["close"] / rows["day_open"] - 1) * 100
+    if flt.market_symbol:
+        idx = ret[rows["symbol"] == flt.market_symbol].groupby(rows["session_date"]).first()
+        return rows["session_date"].map(idx)
+    return ret.groupby(rows["session_date"]).transform("median")
+
+
 def market_gap_ok(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
-    """Per row: does its session pass the market-gap filter? rows: one selection-bar row per symbol and session."""
-    if flt.max_market_gap_pct is None and flt.min_market_gap_pct is None:
-        return pd.Series(True, index=rows.index)
-    gap = market_gap(rows, flt)  # NaN (no market data) fails the filter
-    ok = pd.Series(gap.notna(), index=rows.index)
-    if flt.max_market_gap_pct is not None:
-        ok &= gap <= flt.max_market_gap_pct
-    if flt.min_market_gap_pct is not None:
-        ok &= gap >= flt.min_market_gap_pct
+    """Per row: does its session pass the market filters? rows: one selection-bar row per symbol and session."""
+    ok = pd.Series(True, index=rows.index)
+    if flt.max_market_gap_pct is not None or flt.min_market_gap_pct is not None:
+        gap = market_gap(rows, flt)  # NaN (no market data) fails the filter
+        ok &= gap.notna()
+        if flt.max_market_gap_pct is not None:
+            ok &= gap <= flt.max_market_gap_pct
+        if flt.min_market_gap_pct is not None:
+            ok &= gap >= flt.min_market_gap_pct
+    if flt.max_market_day_return_pct is not None:
+        ret = market_day_return(rows, flt)
+        ok &= ret.notna() & (ret <= flt.max_market_day_return_pct)
     return ok
 
 
@@ -157,6 +162,14 @@ def no_pick_reason(rows: pd.DataFrame, flt: InPlayFilter) -> str:
     if stocks.empty:
         return "no stock had a bar at the selection time"
     if not market_gap_ok(rows, flt).any():
+        if flt.max_market_day_return_pct is not None:
+            name = flt.market_symbol or "the market (median stock)"
+            ret = market_day_return(rows, flt).iloc[0]
+            if pd.isna(ret):
+                return f"no {name} data for the market filter"
+            if ret > flt.max_market_day_return_pct:
+                return (f"{name} is {ret:+.2f}% from its open; this strategy needs it at or below "
+                        f"{flt.max_market_day_return_pct:+.2f}%")
         name = flt.market_symbol or "the market (median stock gap)"
         gap = market_gap(rows, flt).iloc[0]
         if pd.isna(gap):

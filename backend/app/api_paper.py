@@ -40,6 +40,9 @@ def _strategy_limits(conn) -> list[dict]:
         ORDER BY strategy_key, started_at DESC
         """
     ).fetchall()
+    from app.strategies import STRATEGIES
+
+    rows = [r for r in rows if r["strategy_key"] in STRATEGIES]  # a removed strategy's last runs don't count
     return [{"strategy_key": r["strategy_key"], "capital": r["risk"].get("capital"),
              "risk_per_trade": r["risk"].get("risk_per_trade"), "max_daily_loss": r["risk"].get("max_daily_loss"),
              "max_trades_per_day": r["risk"].get("max_trades_per_day"),
@@ -54,7 +57,7 @@ def _account_limits(per_strategy: list[dict]) -> dict:
                 "max_daily_loss": settings.max_daily_loss_inr, "max_open_positions": settings.max_open_positions,
                 "risk_per_trade": settings.risk_per_trade_inr}
     total = lambda k: sum(s[k] or 0 for s in per_strategy)  # noqa: E731
-    # A trader that borrows other traders' capital (laggard_short) adds no money to the account.
+    # A trader that borrows other traders' capital (drift_late) adds no money to the account.
     capital = sum(s["capital"] or 0 for s in per_strategy if not s.get("borrows_capital"))
     return {"capital": capital, "max_trades_per_day": total("max_trades_per_day"),
             "max_daily_loss": total("max_daily_loss"), "max_open_positions": total("max_open_positions"),

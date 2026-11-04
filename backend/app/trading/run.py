@@ -94,10 +94,9 @@ def in_play_from_settings() -> InPlayFilter:
                         min_noise_strength=settings.trading_in_play_min_noise_strength,
                         min_vwap_ext_pct=settings.trading_in_play_min_vwap_ext_pct,
                         min_trend_gap_pct=settings.trading_in_play_min_trend_gap_pct,
-                        max_day_return_pct=settings.trading_in_play_max_day_return_pct,
-                        max_range_pos=settings.trading_in_play_max_range_pos,
                         max_vwap_ext_pct=settings.trading_in_play_max_vwap_ext_pct,
-                        max_change_pct=settings.trading_in_play_max_change_pct)
+                        max_change_pct=settings.trading_in_play_max_change_pct,
+                        max_market_day_return_pct=settings.trading_in_play_max_market_day_return_pct)
 
 
 def pool_filter_from_settings() -> InPlayFilter:

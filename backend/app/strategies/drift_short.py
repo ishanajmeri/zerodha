@@ -28,6 +28,9 @@ class DriftShort(Strategy):
     version = "4"
     uses_indicators = False
     defaults = {
+        # the bar whose close triggers the entry: 0 = the 09:15 bar (signal at 09:20), 11 = the 10:10 bar (10:15).
+        # The screener must select after entry_bar + 1 bars (TRADING_IN_PLAY_BAR).
+        "entry_bar": 0,
         # entry "limit": sell limit at the first bar's close, valid for the next bar only (no chase);
         # "market": sell at the next bar's open.
         "entry": "limit",
@@ -49,7 +52,7 @@ class DriftShort(Strategy):
     }
 
     def on_bar(self, bar, state):
-        if bar.bar_index != 0:
+        if bar.bar_index != self.params["entry_bar"]:
             return None
         p = self.params
         vwap, prev_close = getattr(bar, "vwap", None), getattr(bar, "prev_close", None)
@@ -79,3 +82,25 @@ class DriftShort(Strategy):
         # The stop only ever tightens (backtester and paper session both keep the tighter one), so an earlier,
         # higher step stays in force after the price comes back.
         return None if keep is None else position.entry_price * (1 - keep / 100)
+
+
+class DriftLate(DriftShort):
+    """drift_short's fallback entry at 10:15, on drift_short's capital, for days drift_short made no trade.
+
+    Same short, stop, target and profit lock as drift_short, entered at the close of the 10:10 bar. Run it
+    with the screener selecting after 12 bars (TRADING_IN_PLAY_BAR=12), only when NIFTY is below its open then
+    (TRADING_IN_PLAY_MAX_MARKET_DAY_RETURN_PCT=0, no opening-gap filter), the stock at or below VWAP
+    (TRADING_IN_PLAY_MAX_VWAP_EXT_PCT=0), and TRADING_SHARE_CAPITAL_WITH=drift_short so it never trades on a day
+    drift_short has opened a position.
+    Backtest on Kite 5m, Feb 2025-Oct 2026, drift_short's .env risk (₹40k, ₹400 risk, 2R, 13:30 exit), after
+    costs: on the days drift_short made no trade, 180 trades, win 66%, +₹3.8k (2025 +₹3.1k, 2026 +₹0.7k);
+    with drift_short, +₹15.9k (alone +₹12.1k), max drawdown ₹5.3k (₹3.7k). Every 10:15 variant tried
+    (VWAP cap 0 / 0.25%, NIFTY below its open / the previous close / its open - 0.2%) added +₹2.2-3.8k; the
+    same entry on any market day, or at 11:15, did not pay.
+    """
+
+    key = "drift_late"
+    version = "1"
+    # drift_short as it trades live (.env TRADING_STRATEGY_PARAMS), entered at 10:15 and only at or below VWAP.
+    defaults = {**DriftShort.defaults, "entry_bar": 11, "stop": "structure", "target_r": 2.0,
+                "max_vwap_ext_pct": 0.0}

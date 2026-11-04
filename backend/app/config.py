@@ -46,7 +46,8 @@ class Settings(BaseSettings):
     trading_strategy: str = "drift_short"
     trading_strategy_params: str = "{}"  # JSON object of strategy parameters
     # Comma-separated strategy keys whose traders lend this one their capital: no new entry on a day when every
-    # one of them has already opened a position (e.g. laggard_short borrowing drift_short's or noise_breakout's).
+    # one of them has already opened a position (e.g. drift_late borrowing drift_short's).
+    # "a|b" is one lender's capital used by either trader: in use once either has opened a position.
     trading_share_capital_with: str = ""
     trading_symbols: str = ""  # comma-separated NSE symbols
     # "symbols" = trade TRADING_SYMBOLS; "liquid" = the daily pool of every liquid stock on Zerodha's MIS list,
@@ -75,12 +76,12 @@ class Settings(BaseSettings):
     trading_in_play_min_noise_strength: float | None = None
     trading_in_play_min_vwap_ext_pct: float | None = None
     trading_in_play_min_trend_gap_pct: float | None = None
-    # Intraday losers: close vs the day's open (%), position in the day's range (0-1) and close vs VWAP (%) at most.
-    trading_in_play_max_day_return_pct: float | None = None
-    trading_in_play_max_range_pos: float | None = None
+    # Close vs VWAP (%) at most.
     trading_in_play_max_vwap_ext_pct: float | None = None
     # drift_short: close vs the previous close (%) at most.
     trading_in_play_max_change_pct: float | None = None
+    # The market (TRADING_MARKET_SYMBOL) at most this % from its open at the selection bar (drift_late: 0).
+    trading_in_play_max_market_day_return_pct: float | None = None
     # The stock pool's checks. Unset = the TRADING_IN_PLAY_ ones. Set them looser when several traders share the
     # pool: each screener still applies its own TRADING_IN_PLAY_ checks when it picks the day's stocks.
     pool_min_turnover_cr: float | None = None

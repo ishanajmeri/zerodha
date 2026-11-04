@@ -210,6 +210,18 @@ def test_borrowed_capital_only_while_a_lender_is_idle():
     assert next(iter(store.signals.values()))["reason"] == "capital_in_use"
 
 
+def test_a_lender_shared_by_two_traders_is_in_use_once_either_trades():
+    """A trader borrowing drift_short's capital, which drift_late also uses, lists it as "drift_short|drift_late"."""
+    sig = {("X", at(10, 40)): Signal("short", 101.0, None)}
+    for in_use, entered in (({"drift_late"}, True), ({"drift_late", "noise_breakout"}, False),
+                            ({"drift_short", "noise_breakout"}, False), (set(), True)):
+        sess, store = make_session(sig, allow_shorts=True, short_eligible=True)
+        sess.share_capital_with = ("drift_short|drift_late", "noise_breakout")
+        store.other_traders_in = in_use
+        feed_bar(sess, "X", at(10, 40), 100, 100.5, 99.8, 100)
+        assert bool(sess.pending) == entered, in_use
+
+
 def test_pending_entry_expires_without_ticks():
     sess, store = make_session({("X", at(9, 30)): Signal("long", 99.0, 2.0)})
     feed_bar(sess, "X", at(9, 30), 100, 100.5, 99.8, 100)
@@ -681,5 +693,5 @@ def test_account_capital_leaves_out_a_trader_on_borrowed_capital():
                 "max_trades_per_day": 1, "max_open_positions": 1, "force_exit_by": "15:15", "borrows_capital": borrows}
 
     acct = _account_limits([limits("drift_short", False), limits("noise_breakout", False),
-                            limits("laggard_short", True)])
+                            limits("drift_late", True)])
     assert acct["capital"] == 80000

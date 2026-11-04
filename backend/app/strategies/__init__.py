@@ -1,10 +1,9 @@
 from app.strategies.base import Signal, Strategy
-from app.strategies.drift_short import DriftShort
-from app.strategies.laggard_short import LaggardShort
+from app.strategies.drift_short import DriftLate, DriftShort
 from app.strategies.noise_breakout import NoiseBreakout
 
 STRATEGIES: dict[str, type[Strategy]] = {
-    s.key: s for s in (DriftShort, LaggardShort, NoiseBreakout)
+    s.key: s for s in (DriftShort, DriftLate, NoiseBreakout)
 }
 
 

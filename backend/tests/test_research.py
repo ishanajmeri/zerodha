@@ -463,3 +463,31 @@ def test_stop_kind_tells_the_entry_stop_from_a_moved_one():
     assert stop_kind("short", "100", "102", "20", 10) == "initial"
     assert stop_kind("short", "100", "99.5", "20", 10) == "locked_profit"
     assert stop_kind("long", "100", None, "20", 10) is None
+
+
+def test_market_day_return_filter_needs_the_index_below_its_open_at_selection():
+    from app.research.universe import InPlayFilter, candidates, no_pick_reason
+
+    def rows(index_close):
+        return pd.DataFrame({
+            "symbol": ["DOWN", "NIFTY 50"], "session_date": [date(2026, 11, 4)] * 2,
+            "close": [99.0, index_close], "day_open": [100.0, 100.0], "gap_pct": [0.2, 0.3], "rvol": [1.0, 1.0],
+            "drift_pct": [-0.3, 0.0], "prev_close": [99.8, 99.7], "vwap": [99.5, 100.0]})
+
+    flt = InPlayFilter(top_n=1, min_rvol=0, rank_by="drift", market_symbol="NIFTY 50", max_market_day_return_pct=0.0)
+    assert candidates(rows(99.9), flt).notna().tolist() == [True, False]  # index below its open: DOWN qualifies
+    assert candidates(rows(100.2), flt).isna().all()
+    assert "NIFTY 50 is +0.20% from its open" in no_pick_reason(rows(100.2), flt)
+
+
+def test_drift_late_enters_only_on_the_1010_bar():
+    from types import SimpleNamespace
+
+    s = build_strategy("drift_late")
+    bar = lambda i: SimpleNamespace(bar_index=i, close=100.0, high=100.3, vwap=100.0, prev_close=100.0,  # noqa: E731
+                                    drift_pct=-0.3)
+    assert s.on_bar(bar(0), {}) is None and s.on_bar(bar(12), {}) is None
+    sig = s.on_bar(bar(11), {})
+    assert sig.side == "short" and sig.limit_price == 100.0 and sig.target_r == 2.0
+    assert sig.stop == pytest.approx(101.0)  # structure stop: at least 1% above the close
+    assert s.on_bar(SimpleNamespace(**{**vars(bar(11)), "vwap": 99.9}), {}) is None  # above VWAP
