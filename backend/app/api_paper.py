@@ -44,7 +44,8 @@ def _strategy_limits(conn) -> list[dict]:
              "risk_per_trade": r["risk"].get("risk_per_trade"), "max_daily_loss": r["risk"].get("max_daily_loss"),
              "max_trades_per_day": r["risk"].get("max_trades_per_day"),
              "max_open_positions": r["risk"].get("max_open_positions"),
-             "force_exit_by": r["risk"].get("force_exit_by")} for r in rows]
+             "force_exit_by": r["risk"].get("force_exit_by"),
+             "borrows_capital": bool(r["risk"].get("share_capital_with"))} for r in rows]
 
 
 def _account_limits(per_strategy: list[dict]) -> dict:
@@ -53,7 +54,9 @@ def _account_limits(per_strategy: list[dict]) -> dict:
                 "max_daily_loss": settings.max_daily_loss_inr, "max_open_positions": settings.max_open_positions,
                 "risk_per_trade": settings.risk_per_trade_inr}
     total = lambda k: sum(s[k] or 0 for s in per_strategy)  # noqa: E731
-    return {"capital": total("capital"), "max_trades_per_day": total("max_trades_per_day"),
+    # A trader that borrows other traders' capital (laggard_short) adds no money to the account.
+    capital = sum(s["capital"] or 0 for s in per_strategy if not s.get("borrows_capital"))
+    return {"capital": capital, "max_trades_per_day": total("max_trades_per_day"),
             "max_daily_loss": total("max_daily_loss"), "max_open_positions": total("max_open_positions"),
             "risk_per_trade": max(s["risk_per_trade"] or 0 for s in per_strategy)}
 

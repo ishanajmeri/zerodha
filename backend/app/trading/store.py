@@ -44,7 +44,9 @@ class PaperStore:
         self._bars_conn: psycopg.Connection | None = None
 
     # --- runs ---------------------------------------------------------------
-    def create_run(self, kind: str, strategy: dict, symbols: list[str], timeframe: str, risk, replay_date=None) -> uuid.UUID:
+    def create_run(self, kind: str, strategy: dict, symbols: list[str], timeframe: str, risk, replay_date=None,
+                   share_capital_with: tuple[str, ...] = ()) -> uuid.UUID:
+        """`share_capital_with`: strategies whose capital this trader borrows (it owns none of its own)."""
         self.run_id = uuid.uuid4()
         with connect() as conn:
             conn.execute(
@@ -54,7 +56,7 @@ class PaperStore:
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'running')
                 """,
                 (self.run_id, kind, strategy["key"], strategy["version"], _json(strategy["params"]), symbols,
-                 timeframe, _json(asdict(risk)), replay_date),
+                 timeframe, _json({**asdict(risk), "share_capital_with": list(share_capital_with)}), replay_date),
             )
         return self.run_id
 

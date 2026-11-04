@@ -671,3 +671,15 @@ def test_slow_work_in_the_loop_is_not_mistaken_for_a_frozen_host(monkeypatch):
     run.run_live_day(day)
     assert events.count("suspended") == 1  # the host sleep, not the catch-ups or the candle closes
     assert len(catch_ups) == 2  # the mid-session start, then the sleep: no chain of catch-ups
+
+
+def test_account_capital_leaves_out_a_trader_on_borrowed_capital():
+    from app.api_paper import _account_limits
+
+    def limits(key, borrows):
+        return {"strategy_key": key, "capital": 40000, "risk_per_trade": 400, "max_daily_loss": 800,
+                "max_trades_per_day": 1, "max_open_positions": 1, "force_exit_by": "15:15", "borrows_capital": borrows}
+
+    acct = _account_limits([limits("drift_short", False), limits("noise_breakout", False),
+                            limits("laggard_short", True)])
+    assert acct["capital"] == 80000

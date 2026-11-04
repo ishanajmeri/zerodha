@@ -165,7 +165,8 @@ def build_session(store: PaperStore, kind: str, day: date, replay_date: date | N
     tf = settings.trading_timeframe
     history_end = day if kind == "live_data" else day - timedelta(days=1)
     history = load_bars(symbols, tf, day - timedelta(days=settings.trading_warmup_days * 2), history_end)
-    store.create_run(kind, strategy.describe(), symbols, tf, risk, replay_date)
+    store.create_run(kind, strategy.describe(), symbols, tf, risk, replay_date,
+                     share_capital_with=tuple(settings.trading_share_capital_with_list))
     in_play = in_play_from_settings() if settings.trading_in_play_top else None
     session = PaperSession(strategy, instruments, risk, OrderManager(build_executor(costs), store), store, tf, costs,
                            history, allow_shorts=settings.allow_short_selling, in_play=in_play,
