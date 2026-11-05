@@ -7,7 +7,7 @@ import { fmt, tone, usePoll } from "@/lib/api";
 import type { Trade } from "@/lib/types";
 
 const REASONS: Record<string, string> = {
-  target: "Target", stop: "Stop", time_exit: "Time exit", stale_session: "Stale session", end_of_data: "End of data",
+  target: "Target", stop: "Stop", time_exit: "Time exit", manual_exit: "Manual exit", stale_session: "Stale session", end_of_data: "End of data",
 };
 
 export function TradesTable({ trades, compact = false }: { trades: Trade[]; compact?: boolean }) {

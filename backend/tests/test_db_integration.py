@@ -224,3 +224,61 @@ def test_crash_recovery_only_restores_this_strategys_state():
     d, n = PaperStore().live_state(day, "drift_short"), PaperStore().live_state(day, "noise_breakout")
     assert [r["side"] for r in d["positions"]] == ["short"] and d["closed_trades"] == 1 and d["net"] == 8.0
     assert [r["side"] for r in n["positions"]] == ["long"] and n["closed_trades"] == 0 and n["net"] == 0.0
+
+
+def test_manual_exit_request_from_the_dashboard_api():
+    """The dashboard lists open live positions and flags one for exit; the store reports the flag to its trader."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.trading.risk import RiskConfig
+    from app.trading.session import OpenPosition
+    from app.trading.store import PaperStore
+
+    day = datetime.now(IST).date()  # today: the dashboard lists today's manual exits
+    with psycopg.connect(TEST_URL) as conn:
+        iid = conn.execute("SELECT id FROM instruments WHERE tradingsymbol = 'SYM3'").fetchone()[0]
+    store = PaperStore()
+    store.create_run("live_data", {"key": "manual_exit_test", "version": "1", "params": {}}, ["SYM3"], "5m",
+                     RiskConfig())
+    pos = OpenPosition(None, None, "SYM3", iid, "long", 10, 100.0, datetime(2026, 11, 5, 10, 45, tzinfo=IST), 98.0,
+                       None, 20.0, 1.0, 0.0, day)
+    pos.position_id = store.open_position(pos)
+    store.heartbeat("running", {"last_prices": {"SYM3": 101.5}})
+    assert store.exit_requests([pos.position_id]) == {}
+
+    with TestClient(app) as client:
+        body = client.get("/paper/positions").json()
+        assert body["realized_today"] == {} and body["realized_today_total"] == 0  # no closed trades on the test day
+        (row,) = [p for p in body["positions"] if p["id"] == str(pos.position_id)]
+        assert row["symbol"] == "SYM3" and row["strategy_key"] == "manual_exit_test" and row["last"] == 101.5
+        assert row["unrealized"] == 15.0 and row["r_multiple"] == 0.75 and row["exit_requested_at"] is None
+        assert row["exit_status"] is None and row["tick_size"] == 0.05
+        url = f"/paper/positions/{pos.position_id}/exit"
+        # limit validation
+        for bad, why in ((-1, "positive"), (0, "positive"), (102.03, "tick size"), (130.0, "20%"), (70.0, "20%")):
+            res = client.post(url, json={"limit_price": bad})
+            assert res.status_code == 422 and why in res.json()["detail"], (bad, res.json())
+        assert client.post(url, json={"limit_price": "abc"}).status_code == 422
+        assert store.exit_requests([pos.position_id]) == {}  # nothing placed by a rejected request
+        # a limit exit rests as pending, can be changed and cancelled
+        res = client.post(url, json={"limit_price": 102.05})
+        assert res.status_code == 202 and res.json()["exit_status"] == "pending"
+        assert store.exit_requests([pos.position_id]) == {pos.position_id: 102.05}
+        assert client.post(url, json={"limit_price": 102.5}).status_code == 202
+        (row,) = [p for p in client.get("/paper/positions").json()["positions"] if p["id"] == str(pos.position_id)]
+        assert row["exit_status"] == "pending" and row["exit_limit_price"] == 102.5
+        assert client.delete(url).status_code == 200
+        assert store.exit_requests([pos.position_id]) == {}
+        # at market: can't then be changed or cancelled
+        res = client.post(url)
+        assert res.status_code == 202 and res.json()["exit_requested_at"] and res.json()["exit_status"] == "exiting"
+        assert store.exit_requests([pos.position_id]) == {pos.position_id: None}
+        assert client.post(url, json={"limit_price": 102.0}).status_code == 409
+        assert client.delete(url).status_code == 404
+        store.close_position(pos, 101.5, datetime.now(IST), "manual_exit", 15.0, 2.0, 0.0, 13.0)
+        assert store.exit_requests([pos.position_id]) == {}  # closed: nothing left to do
+        (done,) = [e for e in client.get("/paper/positions").json()["exits_today"] if e["id"] == str(pos.position_id)]
+        assert done["exit_status"] == "success" and done["exit_price"] == 101.5
+        assert client.post(url).status_code == 404
+        assert client.post(f"/paper/positions/{uuid.uuid4()}/exit").status_code == 404

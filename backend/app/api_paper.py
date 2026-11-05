@@ -8,7 +8,8 @@ import math
 import uuid
 from datetime import date, datetime
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
+from pydantic import BaseModel
 
 from app.config import settings
 from app.db import connect
@@ -191,6 +192,158 @@ def overview(run: str = "live"):
                    "open": bool(trading_day) and SESSION_OPEN <= now.time() < SESSION_CLOSE, "now": now},
         "execution_mode": settings.execution_mode,
     }
+
+
+LIMIT_BAND_PCT = 20.0  # a limit exit further than this from the last price is almost certainly a typo
+
+
+def _live_last_prices(conn) -> dict[str, dict]:
+    """Each live trader's latest heartbeat (its last traded prices), by strategy key."""
+    runs = conn.execute(
+        "SELECT DISTINCT ON (strategy_key) strategy_key, heartbeat, last_heartbeat_at FROM paper_runs "
+        "WHERE kind = 'live_data' ORDER BY strategy_key, started_at DESC").fetchall()
+    return {r["strategy_key"]: r for r in runs}
+
+
+def _last_price(beats: dict, strategy_key: str, symbol: str) -> float | None:
+    return (((beats.get(strategy_key) or {}).get("heartbeat") or {}).get("last_prices") or {}).get(symbol)
+
+
+@router.get("/paper/positions")
+def open_positions():
+    """Every open live-data paper position, with its last price from its trader's heartbeat; today's manual
+    exits (to show a limit exit as executed); and each live trader's realized P&L today."""
+    today = datetime.now(IST).date()
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT p.id, p.session_date, i.tradingsymbol AS symbol, p.side, p.quantity AS qty,
+                   p.average_entry_price AS entry, p.stop_price AS stop, p.target_price AS target,
+                   p.opened_at, p.initial_risk, p.exit_requested_at, p.exit_limit_price, i.tick_size, r.strategy_key
+            FROM positions p
+            JOIN paper_runs r ON r.id = p.run_id
+            JOIN instruments i ON i.id = p.instrument_id
+            WHERE r.kind = 'live_data' AND p.status = 'open'
+            ORDER BY p.opened_at
+            """
+        ).fetchall()
+        exits = conn.execute(
+            """
+            SELECT p.id, i.tradingsymbol AS symbol, p.side, p.quantity AS qty, r.strategy_key,
+                   p.average_entry_price AS entry, p.exit_requested_at, p.exit_limit_price, p.closed_at,
+                   t.exit_price, t.exit_reason, t.net_pnl
+            FROM positions p
+            JOIN paper_runs r ON r.id = p.run_id
+            JOIN instruments i ON i.id = p.instrument_id
+            LEFT JOIN trades t ON t.position_id = p.id
+            WHERE r.kind = 'live_data' AND p.status = 'closed' AND p.exit_requested_at IS NOT NULL
+              AND p.session_date = %s
+            ORDER BY p.closed_at DESC
+            """,
+            (today,),
+        ).fetchall()
+        beats = _live_last_prices(conn)
+        realized = {r["strategy_key"]: _f(r["net"]) for r in conn.execute(
+            """
+            SELECT r.strategy_key, sum(t.net_pnl) AS net, count(*) AS trades
+            FROM trades t JOIN paper_runs r ON r.id = t.run_id
+            WHERE r.kind = 'live_data' AND t.session_date = %s GROUP BY r.strategy_key
+            """,
+            (today,),
+        ).fetchall()}
+    out = []
+    for p in rows:
+        last = _last_price(beats, p["strategy_key"], p["symbol"])
+        entry, qty, risk = float(p["entry"]), p["qty"], _f(p["initial_risk"])
+        unrealized = None
+        if last is not None:
+            unrealized = round((last - entry) * qty if p["side"] == "long" else (entry - last) * qty, 2)
+        status = None if p["exit_requested_at"] is None else "pending" if p["exit_limit_price"] is not None \
+            else "exiting"
+        out.append({**p, "exit_limit_price": _f(p["exit_limit_price"]), "tick_size": _f(p["tick_size"]),
+                    "exit_status": status, "last": last, "unrealized": unrealized,
+                    "r_multiple": round(unrealized / risk, 2) if unrealized is not None and risk else None,
+                    "price_at": (beats.get(p["strategy_key"]) or {}).get("last_heartbeat_at"),
+                    "strategy_realized_today": round(realized.get(p["strategy_key"], 0.0), 2)})
+    done = [{**e, "entry": _f(e["entry"]), "exit_limit_price": _f(e["exit_limit_price"]),
+             "exit_price": _f(e["exit_price"]), "net_pnl": _f(e["net_pnl"]),
+             # "success" = the user's exit filled; otherwise the trader closed it first (stop, target, time exit)
+             "exit_status": "success" if e["exit_reason"] == "manual_exit" else "superseded"} for e in exits]
+    return {"session_date": today, "positions": out, "exits_today": done,
+            "realized_today": {k: round(v, 2) for k, v in sorted(realized.items())},
+            "realized_today_total": round(sum(realized.values()), 2)}
+
+
+class ExitRequest(BaseModel):
+    limit_price: float | None = None  # None = at market
+
+
+def _validate_limit(limit: float, last: float | None, tick: float) -> None:
+    def bad(msg):
+        raise HTTPException(status_code=422, detail=msg)
+    if not math.isfinite(limit) or limit <= 0:
+        bad("Limit price must be a positive number")
+    if last is None:
+        bad("No live price for this position yet, so a limit can't be checked; try again in a few seconds")
+    ticks = limit / tick
+    if abs(ticks - round(ticks)) > 1e-6:
+        bad(f"Limit price must be a multiple of the tick size ₹{tick:g}")
+    if abs(limit / last - 1) * 100 > LIMIT_BAND_PCT:
+        bad(f"Limit ₹{limit:g} is more than {LIMIT_BAND_PCT:g}% away from the last price ₹{last:g}")
+
+
+@router.post("/paper/positions/{position_id}/exit", status_code=202)
+def request_exit(position_id: uuid.UUID, body: ExitRequest | None = Body(default=None)):
+    """Ask the trader holding this open live-data position to close it: at market (no body or limit_price
+    null), or with a limit (it stays pending until price reaches the limit). A pending limit can be changed by
+    posting again; an exit already requested at market can't be changed."""
+    limit = body.limit_price if body else None
+    with connect() as conn, conn.transaction():
+        pos = conn.execute(
+            """
+            SELECT p.id, p.side, p.exit_requested_at, p.exit_limit_price, i.tradingsymbol AS symbol, i.tick_size,
+                   r.strategy_key
+            FROM positions p JOIN paper_runs r ON r.id = p.run_id JOIN instruments i ON i.id = p.instrument_id
+            WHERE p.id = %s AND r.kind = 'live_data' AND p.status = 'open'
+            FOR UPDATE OF p
+            """,
+            (position_id,),
+        ).fetchone()
+        if pos is None:
+            raise HTTPException(status_code=404, detail="no open live position with that id")
+        if pos["exit_requested_at"] is not None and pos["exit_limit_price"] is None:
+            raise HTTPException(status_code=409, detail="This position is already exiting at market")
+        if limit is not None:
+            last = _last_price(_live_last_prices(conn), pos["strategy_key"], pos["symbol"])
+            _validate_limit(limit, last, float(pos["tick_size"] or 0.05))
+        row = conn.execute(
+            """
+            UPDATE positions SET exit_requested_at = COALESCE(exit_requested_at, now()), exit_limit_price = %s
+            WHERE id = %s RETURNING id, exit_requested_at, exit_limit_price
+            """,
+            (limit, position_id),
+        ).fetchone()
+    return {"id": row["id"], "exit_requested_at": row["exit_requested_at"],
+            "exit_limit_price": _f(row["exit_limit_price"]), "exit_status": "pending" if limit is not None else "exiting"}
+
+
+@router.delete("/paper/positions/{position_id}/exit")
+def cancel_exit(position_id: uuid.UUID):
+    """Cancel a pending limit exit (one at market can't be cancelled: it fills within seconds)."""
+    with connect() as conn:
+        row = conn.execute(
+            """
+            UPDATE positions p SET exit_requested_at = NULL, exit_limit_price = NULL
+            FROM paper_runs r
+            WHERE p.id = %s AND r.id = p.run_id AND r.kind = 'live_data' AND p.status = 'open'
+              AND p.exit_limit_price IS NOT NULL
+            RETURNING p.id
+            """,
+            (position_id,),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail="no pending limit exit on an open position with that id")
+    return {"id": row["id"], "exit_status": None}
 
 
 @router.get("/paper/trades")

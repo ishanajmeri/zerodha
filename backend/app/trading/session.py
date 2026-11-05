@@ -127,6 +127,7 @@ class PaperSession:
         self.day_context: dict[tuple[str, date], dict] = {}  # next_session_context, for strategies without indicators
         self.open: dict[str, OpenPosition] = {}
         self.pending: dict[str, PendingEntry] = {}
+        self.exit_limits: dict[uuid.UUID, float] = {}  # resting limit exits the user placed from the dashboard
         self.day_trades: Counter = Counter()
         self.day_net: Counter = Counter()
         self.last_price: dict[str, float] = {}
@@ -200,6 +201,8 @@ class PaperSession:
         if symbol in self.pending and self.pending[symbol].limit_reached(price):
             self._try_fill(self.pending.pop(symbol), price, ts)
             pos = self.open.get(symbol)
+        if pos is not None and self._limit_exit(pos, price, ts):
+            return
         if pos is not None:
             self._manage(pos, price, ts)
 
@@ -286,6 +289,48 @@ class PaperSession:
                 price = self.last_price.get(pos.symbol)
                 if price is not None:
                     self._exit(pos, price, now, "time_exit", "market")
+
+    def manual_exits(self, now: datetime) -> int:
+        """Act on the user's exit requests from the dashboard. At market: close at the last traded price.
+        With a limit: a marketable limit (long: last >= limit, short: last <= limit) fills at once at the last
+        price; otherwise it rests, and the first tick that reaches it fills it at the limit (see on_tick).
+        A position with no price yet (e.g. just after a restart) waits for its first tick."""
+        if not self.open:
+            self.exit_limits.clear()
+            return 0
+        wanted = self.store.exit_requests([p.position_id for p in self.open.values()])
+        resting = {i: v for i, v in wanted.items() if v is not None}
+        closed = 0
+        for pos in list(self.open.values()):
+            price = self.last_price.get(pos.symbol)
+            if pos.position_id not in wanted or price is None:
+                continue
+            limit = wanted[pos.position_id]
+            if limit is None:
+                self._exit(pos, price, now, "manual_exit", "market")
+                closed += 1
+            elif self._limit_reached(pos, limit, price):
+                # newly placed and already marketable: fills now at the market; a resting one that the last
+                # price has reached (a tick we didn't see) fills at its limit
+                new = self.exit_limits.get(pos.position_id) != limit  # placed or changed since the last check
+                self._exit(pos, price if new else limit, now, "manual_exit", "market" if new else "limit",
+                           limit_price=None if new else limit)
+                closed += 1
+        self.exit_limits = {i: v for i, v in resting.items() if any(p.position_id == i for p in self.open.values())}
+        return closed
+
+    @staticmethod
+    def _limit_reached(pos: OpenPosition, limit: float, price: float) -> bool:
+        return price >= limit if pos.side == "long" else price <= limit
+
+    def _limit_exit(self, pos: OpenPosition, price: float, ts: datetime) -> bool:
+        """Fill a resting limit exit at its limit when this tick reaches it."""
+        limit = self.exit_limits.get(pos.position_id)
+        if limit is None or not self._limit_reached(pos, limit, price):
+            return False
+        del self.exit_limits[pos.position_id]
+        self._exit(pos, limit, ts, "manual_exit", "limit", limit_price=limit)
+        return True
 
     def _warn_open_positions(self, now: datetime) -> None:
         day = now.date()
@@ -407,12 +452,14 @@ class PaperSession:
         if pos.target is not None and ((price >= pos.target) if long else (price <= pos.target)):
             return self._exit(pos, price, ts, "target", "limit")
 
-    def _exit(self, pos: OpenPosition, price: float, ts: datetime, reason: str, order_type: str) -> None:
+    def _exit(self, pos: OpenPosition, price: float, ts: datetime, reason: str, order_type: str,
+              limit_price: float | None = None) -> None:
         long = pos.side == "long"
+        self.exit_limits.pop(pos.position_id, None)
         fill = self.orders.submit(OrderRequest(
             symbol=pos.symbol, instrument_id=pos.instrument_id, side="sell" if long else "buy",
             position_side=pos.side, qty=pos.qty, order_type=order_type, reference_price=price,
-            limit_price=pos.target if order_type == "limit" else None,
+            limit_price=(limit_price if limit_price is not None else pos.target) if order_type == "limit" else None,
             idempotency_key=f"{pos.position_id}:exit", purpose="exit", signal_id=pos.signal_id,
             metadata={"reason": reason},
         ), ts)

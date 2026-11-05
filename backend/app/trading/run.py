@@ -42,6 +42,7 @@ POOL_START = time(8, 30)  # with a stock pool: building the pool takes ~15 minut
 NIGHT_POOL_AT = time(2, 30)
 LOOP_END = time(15, 31)
 HEARTBEAT_SECONDS = 10
+EXIT_CHECK_SECONDS = 2  # how often an open position checks for a manual exit request from the dashboard
 SUSPEND_GAP = timedelta(seconds=20)  # a loop pass normally takes well under a second
 
 
@@ -348,7 +349,7 @@ def run_live_day(day: date) -> None:
         catch_up_bucket = bucket_start(started, session.minutes)
         catch_up_due = catch_up_bucket + timedelta(minutes=session.minutes, seconds=10)
         session.hold_selection = True
-    last_beat = 0.0
+    last_beat = last_exit_check = 0.0
     status = "running"
     last_loop = now_ist()
     try:
@@ -398,6 +399,10 @@ def run_live_day(day: date) -> None:
                     ok = ok or feed.connected.is_set()  # give the feed time to deliver the first ticks
                 session.set_data_ok(ok, now, {"connected": feed.connected.is_set(), "freshest_tick_age_s": freshest,
                                               "error": feed.last_error})
+            if session.open and systime.monotonic() - last_exit_check >= EXIT_CHECK_SECONDS:
+                last_exit_check = systime.monotonic()
+                if session.manual_exits(now):
+                    log.info("Closed position(s) on the user's request from the dashboard")
             if systime.monotonic() - last_beat >= HEARTBEAT_SECONDS:
                 last_beat = systime.monotonic()
                 store.heartbeat(status, {**session.snapshot(now), "feed_connected": feed.connected.is_set(),

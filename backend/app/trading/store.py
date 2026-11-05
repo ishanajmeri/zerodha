@@ -270,6 +270,20 @@ class PaperStore:
             ).fetchall()
         return {r["strategy_key"] for r in rows}
 
+    def exit_requests(self, position_ids) -> dict[uuid.UUID, float | None]:
+        """Which of these open positions the user has asked, from the dashboard, to close: id -> limit price
+        (None = at market)."""
+        ids = [i for i in position_ids if i is not None]
+        if not ids:
+            return {}
+        with connect() as conn:
+            rows = conn.execute(
+                "SELECT id, exit_limit_price FROM positions "
+                "WHERE id = ANY(%s) AND status = 'open' AND exit_requested_at IS NOT NULL",
+                (ids,),
+            ).fetchall()
+        return {r["id"]: (float(r["exit_limit_price"]) if r["exit_limit_price"] is not None else None) for r in rows}
+
     def adopt_position(self, position_id: uuid.UUID) -> None:
         """Move a recovered open position to this run so it is managed and closed here."""
         with connect() as conn:

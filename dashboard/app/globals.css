@@ -95,6 +95,12 @@ select, input, button {
 }
 button { cursor: pointer; }
 button:hover { background: var(--surface-2); }
+button:disabled { opacity: .6; cursor: default; }
+input.limit { width: 90px; text-align: right; }
+input.limit.invalid { border-color: var(--down-text); }
+.pill.pending { border-color: var(--warning); color: var(--warning); }
+.pill.success { border-color: var(--up-text); color: var(--up-text); }
+button.danger { color: var(--down-text); border-color: var(--down-text); font-weight: 600; }
 
 h1 { font-size: 20px; margin: 0 0 4px; font-weight: 650; }
 h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }

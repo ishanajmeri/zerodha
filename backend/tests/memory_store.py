@@ -14,6 +14,7 @@ class MemoryStore:
         self.risk_events: list[dict] = []
         self.adopted: list = []
         self.stop_updates: list = []
+        self.exit_requested: dict = {}  # position id -> limit price (None = market) the user asked to close at
         self.other_traders_in: set[str] = set()  # strategy keys whose traders opened a position today
 
     def insert_signal(self, instrument_id, strategy, session_date, side, timeframe, entry_reference, stop, score,
@@ -62,6 +63,9 @@ class MemoryStore:
 
     def update_stop(self, position_id, stop):
         self.stop_updates.append((position_id, stop))
+
+    def exit_requests(self, position_ids):
+        return {i: v for i, v in self.exit_requested.items() if i in set(position_ids)}
 
     def adopt_position(self, position_id):
         self.adopted.append(position_id)

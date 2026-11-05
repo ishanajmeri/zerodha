@@ -154,3 +154,52 @@ export type ScanLatest = {
 };
 
 export type ScanHit = ScanRow & { first_at: string; last_at: string; scans: number };
+
+export type LivePosition = {
+  id: string;
+  session_date: string;
+  strategy_key: string;
+  symbol: string;
+  side: "long" | "short";
+  qty: number;
+  entry: string;
+  stop: string;
+  target: string | null;
+  opened_at: string;
+  initial_risk: string | null;
+  exit_requested_at: string | null;
+  exit_limit_price: number | null;
+  /** null = no exit requested; "exiting" = at market (fills within seconds); "pending" = resting limit */
+  exit_status: null | "exiting" | "pending";
+  tick_size: number | null;
+  last: number | null;
+  unrealized: number | null;
+  r_multiple: number | null;
+  price_at: string | null;
+  strategy_realized_today: number;
+};
+
+export type ManualExit = {
+  id: string;
+  symbol: string;
+  side: "long" | "short";
+  qty: number;
+  strategy_key: string;
+  entry: number;
+  exit_requested_at: string;
+  exit_limit_price: number | null;
+  closed_at: string;
+  exit_price: number | null;
+  exit_reason: string | null;
+  net_pnl: number | null;
+  /** success = the user's exit filled; superseded = the trader closed it first (stop, target, time exit) */
+  exit_status: "success" | "superseded";
+};
+
+export type LivePositions = {
+  session_date: string;
+  positions: LivePosition[];
+  exits_today: ManualExit[];
+  realized_today: Record<string, number>;
+  realized_today_total: number;
+};

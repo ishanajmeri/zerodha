@@ -25,6 +25,7 @@ const EXITS: Record<string, string> = {
   target: "Target hit",
   time_exit: "Time exit (force exit)",
   strategy_exit: "Strategy exit",
+  manual_exit: "Exited manually (dashboard)",
   session_end: "Session ended",
 };
 

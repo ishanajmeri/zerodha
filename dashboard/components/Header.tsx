@@ -8,6 +8,7 @@ import type { Run } from "@/lib/types";
 const LINKS = [
   { href: "/", label: "Overview" },
   { href: "/performance", label: "Performance" },
+  { href: "/positions", label: "Positions" },
   { href: "/trades", label: "Trades" },
   { href: "/signals", label: "Signals & risk" },
   { href: "/scanner", label: "Scanner" },
@@ -15,7 +16,7 @@ const LINKS = [
 ];
 
 // Pages that don't depend on the selected paper run.
-const RUN_FREE = new Set(["/backtests", "/scanner"]);
+const RUN_FREE = new Set(["/backtests", "/scanner", "/positions"]);
 
 export function useRun(): string {
   return useSearchParams().get("run") || "live";

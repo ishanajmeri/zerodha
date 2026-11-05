@@ -144,6 +144,84 @@ def test_stop_exits_at_market_tick():
     assert store.trades[0]["reason"] == "stop" and store.trades[0]["exit"] == 98.6
 
 
+def test_manual_exit_closes_only_the_requested_position_at_the_last_price():
+    sigs = {("X", at(9, 30)): Signal("long", 99.0, 5.0), ("Y", at(9, 30)): Signal("long", 49.0, 5.0)}
+    sess, store = make_session(sigs, symbols=("X", "Y"), risk=RiskConfig(capital=100_000, max_open_positions=5))
+    feed_bar(sess, "X", at(9, 30), 100, 100.5, 99.8, 100)
+    feed_bar(sess, "Y", at(9, 30), 50, 50.2, 49.9, 50)
+    sess.on_tick("X", 100.0, at(9, 35, 1))
+    sess.on_tick("Y", 50.0, at(9, 35, 1))
+    assert sess.manual_exits(at(9, 40)) == 0 and set(sess.open) == {"X", "Y"}  # nothing requested yet
+    sess.on_tick("X", 100.7, at(9, 41))
+    store.exit_requested = {sess.open["X"].position_id: None}
+    assert sess.manual_exits(at(9, 41, 30)) == 1
+    assert set(sess.open) == {"Y"}
+    assert store.trades[0]["symbol"] == "X" and store.trades[0]["reason"] == "manual_exit"
+    assert store.trades[0]["exit"] == 100.7  # at market: the last tick (no slippage in this test)
+
+
+def _long_x(stop=99.0):
+    sess, store = make_session({("X", at(9, 30)): Signal("long", stop, 5.0)})
+    feed_bar(sess, "X", at(9, 30), 100, 100.5, 99.8, 100)
+    sess.on_tick("X", 100.0, at(9, 35, 1))
+    return sess, store, sess.open["X"].position_id
+
+
+def test_limit_exit_rests_until_price_reaches_it_then_fills_at_the_limit():
+    sess, store, pid = _long_x()
+    store.exit_requested = {pid: 101.0}
+    assert sess.manual_exits(at(9, 40)) == 0 and "X" in sess.open  # pending: last 100 < 101
+    sess.on_tick("X", 100.9, at(9, 41))
+    assert "X" in sess.open
+    sess.on_tick("X", 101.3, at(9, 42))  # traded through the limit
+    assert "X" not in sess.open and not sess.exit_limits
+    t = store.trades[0]
+    assert t["reason"] == "manual_exit" and t["exit"] == 101.0
+
+
+def test_marketable_limit_exit_fills_at_once_at_the_last_price():
+    sess, store, pid = _long_x()
+    sess.on_tick("X", 100.7, at(9, 40))
+    store.exit_requested = {pid: 100.5}  # a sell limit below the market
+    assert sess.manual_exits(at(9, 40, 30)) == 1
+    assert store.trades[0]["exit"] == 100.7
+
+
+def test_short_limit_exit_fills_when_price_falls_to_it():
+    sess, store = make_session({("X", at(9, 30)): Signal("short", 101.0, 5.0)}, allow_shorts=True,
+                               short_eligible=True)
+    feed_bar(sess, "X", at(9, 30), 100, 100.2, 99.5, 100)
+    sess.on_tick("X", 100.0, at(9, 35, 1))
+    store.exit_requested = {sess.open["X"].position_id: 99.5}
+    assert sess.manual_exits(at(9, 40)) == 0
+    sess.on_tick("X", 99.6, at(9, 41))
+    assert "X" in sess.open
+    sess.on_tick("X", 99.4, at(9, 42))
+    assert store.trades[0]["reason"] == "manual_exit" and store.trades[0]["exit"] == 99.5
+
+
+def test_cancelled_or_changed_limit_exit_follows_the_latest_request():
+    sess, store, pid = _long_x()
+    store.exit_requested = {pid: 101.0}
+    sess.manual_exits(at(9, 40))
+    store.exit_requested = {pid: 102.0}  # raised
+    sess.manual_exits(at(9, 40, 2))
+    sess.on_tick("X", 101.5, at(9, 41))
+    assert "X" in sess.open
+    store.exit_requested = {}  # cancelled
+    sess.manual_exits(at(9, 41, 2))
+    sess.on_tick("X", 102.5, at(9, 42))
+    assert "X" in sess.open and not sess.exit_limits
+
+
+def test_stop_beats_a_pending_limit_exit():
+    sess, store, pid = _long_x()
+    store.exit_requested = {pid: 101.0}
+    sess.manual_exits(at(9, 40))
+    sess.on_tick("X", 98.9, at(9, 41))
+    assert store.trades[0]["reason"] == "stop" and not sess.exit_limits
+
+
 def test_force_exit_on_clock():
     sess, store = make_session({("X", at(14, 30)): Signal("long", 90.0, 5.0)})
     feed_bar(sess, "X", at(14, 30), 100, 100.5, 99.8, 100)
@@ -643,7 +721,7 @@ def test_slow_work_in_the_loop_is_not_mistaken_for_a_frozen_host(monkeypatch):
             pass
 
     class Session:
-        minutes, hold_selection, last_tick_at, instruments = 5, False, {}, {}
+        minutes, hold_selection, last_tick_at, instruments, open = 5, False, {}, {}, {}
         strategy = type("S", (), {"key": "x"})
 
         def restore(self, *a):
