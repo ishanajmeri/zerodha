@@ -141,7 +141,9 @@ services:
       TRADER_NAME: trader-momentum
       TRADING_BUILDS_POOL: "false"  # waits for the pool `trader` builds
       TRADING_STRATEGY: momentum_long
-      TRADING_STRATEGY_PARAMS: "{}"
+      # Trial from 2026-11-17: 1.5% stop and a 5% profit target (defaults: 2% stop, no target). Research, standalone:
+      # 2026 +₹18.2k vs +₹7.6k, but 2025 +₹6.3k vs +₹7.8k. Set to "{}" to go back to the defaults.
+      TRADING_STRATEGY_PARAMS: '{"stop_pct": 1.5, "target_pct": 5}'
       TRADING_SHARE_CAPITAL_WITH: noise_breakout,drift_short|drift_late
       STARTING_CAPITAL_INR: "40000"
       RISK_PER_TRADE_INR: "800"  # 2% stop on ₹40k notional

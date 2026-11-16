@@ -505,6 +505,8 @@ def test_momentum_long_buys_a_strong_leader_on_the_1040_bar_only():
     assert s.on_bar(bar(17, close=100.3), {}) is None  # up only 0.3% from the open
     assert s.on_bar(bar(17, close=100.7, day_high=102.5), {}) is None  # low in the day's range
     assert s.on_bar(bar(17, vwap=101.6), {}) is None  # below VWAP
+    trial = build_strategy("momentum_long", stop_pct=1.5, target_pct=5).on_bar(bar(17), {})
+    assert trial.stop == pytest.approx(101.5 * 0.985) and trial.target_r == pytest.approx(5 / 1.5)
 
 
 def test_intraday_leader_screen():
