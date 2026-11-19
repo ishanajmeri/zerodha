@@ -89,6 +89,7 @@ services:
       TRADING_IN_PLAY_MAX_DRIFT_PCT: none
       TRADING_IN_PLAY_MIN_SIGNED_GAP_PCT: none
       TRADING_IN_PLAY_MAX_MARKET_GAP_PCT: none
+      TRADING_IN_PLAY_MIN_MARKET_GAP_PCT: none
       TRADING_IN_PLAY_MAX_CHANGE_PCT: none
       TRADING_IN_PLAY_MAX_VWAP_EXT_PCT: none
     stop_grace_period: 30s
@@ -101,7 +102,8 @@ services:
     # Fourth paper trader: drift_short's 10:15 fallback, on drift_short's ₹40k. On a day `trader` (drift_short)
     # has opened no position, it shorts the steadiest drifters at 10:15 if NIFTY is below its open then. Risk,
     # exits and stock checks come from .env (drift_short's); the overrides below are the 10:15 screener.
-    # Backtest Feb 2025-Oct 2026: +₹3.8k on top of drift_short's +₹12.1k, positive in both years.
+    # v3 (2026-11-19): only on days NIFTY opened flat or up. Backtest Feb 2025-19 Nov 2026 on the days drift_short v6
+    # doesn't trade (₹600 risk): +₹6.0k (2025 +₹4.9k, 2026 +₹1.1k), drawdown ₹2.6k; with gap-down days +₹4.1k.
     build:
       context: ./backend
     container_name: trading-bot-trader-drift-late
@@ -116,7 +118,8 @@ services:
       TRADING_STRATEGY_PARAMS: "{}"
       TRADING_SHARE_CAPITAL_WITH: drift_short
       TRADING_IN_PLAY_BAR: "12"  # select after the 10:10 bar closes
-      TRADING_IN_PLAY_MAX_MARKET_GAP_PCT: none  # any opening gap...
+      TRADING_IN_PLAY_MAX_MARKET_GAP_PCT: none  # NIFTY opened flat or up (v3: gap-down days lost)...
+      TRADING_IN_PLAY_MIN_MARKET_GAP_PCT: "0"
       TRADING_IN_PLAY_MAX_MARKET_DAY_RETURN_PCT: "0"  # ...but NIFTY below its open at 10:15
       TRADING_IN_PLAY_MAX_VWAP_EXT_PCT: "0"
     stop_grace_period: 30s
@@ -169,6 +172,7 @@ services:
       TRADING_IN_PLAY_MAX_DRIFT_PCT: none
       TRADING_IN_PLAY_MIN_SIGNED_GAP_PCT: none
       TRADING_IN_PLAY_MAX_MARKET_GAP_PCT: none
+      TRADING_IN_PLAY_MIN_MARKET_GAP_PCT: none
       TRADING_IN_PLAY_MAX_CHANGE_PCT: none
       TRADING_IN_PLAY_MAX_VWAP_EXT_PCT: none
     stop_grace_period: 30s

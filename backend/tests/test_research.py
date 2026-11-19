@@ -122,6 +122,22 @@ def test_time_exit_and_entry_cutoff():
     assert res.skipped["after_entry_cutoff"] == 1
 
 
+def test_leftover_capital_under_half_a_position_is_not_traded():
+    from app.trading.risk import position_size
+
+    risk = RiskConfig(capital=40_000, risk_per_trade=400)
+    # ₹400 risk on a 1% stop wants 400 shares at ₹100: the whole ₹40k.
+    assert position_size(risk, "short", 100.0, 101.0, 0.0) == (400, 1.0)
+    assert position_size(risk, "short", 100.0, 101.0, 20_000.0) == (200, 1.0)  # half of it is still a position
+    assert position_size(risk, "short", 100.0, 101.0, 31_000.0) == (0, "size_below_minimum")  # 90 shares left
+    assert position_size(risk, "short", 100.0, 101.0, 39_950.0) == (0, "size_below_one_share")
+    # A wide stop that needs little capital still fits next to a big position.
+    assert position_size(risk, "short", 100.0, 105.0, 31_000.0) == (80, 5.0)
+    # min_position_fraction=0 takes whatever fits, as before.
+    assert position_size(RiskConfig(capital=40_000, risk_per_trade=400, min_position_fraction=0), "short", 100.0, 101.0,
+                         31_000.0) == (90, 1.0)
+
+
 def test_size_capped_by_capital():
     rows = flat(10, 1000.0)
     res = run_backtest(make_bars("X", rows), Scripted(signals={("X", 2): Signal("long", 999.9, 2.0)}), RISK, NO_SLIP)
@@ -343,6 +359,24 @@ def test_market_gap_filter_skips_broad_gap_up_days():
     assert last not in select_in_play(frame, InPlayFilter(**{**flt.describe(), "max_market_gap_pct": 0.5}))
 
 
+def test_market_gap_floor_skips_big_gap_down_days(monkeypatch):
+    from app.config import settings
+    from app.research.universe import InPlayFilter, select_in_play
+    from app.trading.run import in_play_from_settings
+
+    bars = pd.concat([_drifting("DOWN", -0.01), _drifting("FLAT", 0.0)], ignore_index=True)
+    frame = pd.concat([add_features(g) for _, g in bars.groupby("symbol")])
+    last = frame["session_date"].max()
+    frame.loc[frame["session_date"] == last, "gap_pct"] = -0.5  # everything opened 0.5% down
+    flt = InPlayFilter(top_n=1, min_rvol=0, rank_by="drift", max_drift_pct=-0.10, max_market_gap_pct=0.0)
+    assert last in select_in_play(frame, flt)
+    assert last in select_in_play(frame, InPlayFilter(**{**flt.describe(), "min_market_gap_pct": -0.6}))
+    assert last not in select_in_play(frame, InPlayFilter(**{**flt.describe(), "min_market_gap_pct": -0.3}))
+    # the paper trader's screener reads the floor from TRADING_IN_PLAY_MIN_MARKET_GAP_PCT
+    monkeypatch.setattr(settings, "trading_in_play_min_market_gap_pct", -0.3)
+    assert in_play_from_settings().min_market_gap_pct == -0.3
+
+
 def test_nifty_filter_trades_only_when_the_index_opened_down():
     from app.research.universe import InPlayFilter
 
@@ -402,15 +436,22 @@ def test_drift_short_structure_stop_sits_above_the_first_candle():
     assert t.stop == pytest.approx(101.0)
 
 
-def test_drift_short_locks_in_profit_in_steps():
-    # short at 100 (09:20); the 09:25 bar closes 0.5% down -> stop to 99.8; a rally then stops it out in profit
+def test_drift_short_locks_in_profit_after_a_close_0_8_percent_down():
+    # short at 100 (09:20); the 09:25 bar closes 0.5% down: no lock yet, so the rally after it is held to the
+    # time exit, at a loss
+    rows = flat(2) + [(100, 100.1, 99.4, 99.5), (99.5, 100.9, 99.5, 100.8)] + flat(71, 100.8)
+    (t,) = run_backtest(make_bars("X", rows), build_strategy("drift_short", stop_pct=2.0), RISK, NO_SLIP).trades
+    assert t.exit_reason == "time_exit" and t.gross_pnl < 0
+    # 0.9% down -> the stop goes to 99.6 and stays there after a close back above the trigger
+    rows = flat(2) + [(100, 100.1, 99.0, 99.1), (99.1, 99.5, 99.1, 99.5), (99.5, 101, 99.5, 100.8)] + flat(70, 100.8)
+    (t,) = run_backtest(make_bars("X", rows), build_strategy("drift_short"), RISK, NO_SLIP).trades
+    assert t.exit_reason == "stop" and t.exit_price == pytest.approx(99.6) and t.gross_pnl > 0
+    # the earlier two-step lock is still available as a parameter: 0.5% down moves the stop to 99.8
     rows = flat(2) + [(100, 100.1, 99.4, 99.5), (99.5, 101, 99.5, 100.8)] + flat(71, 100.8)
-    (t,) = run_backtest(make_bars("X", rows), build_strategy("drift_short"), RISK, NO_SLIP).trades
-    assert t.exit_reason == "stop" and t.exit_price == pytest.approx(99.8) and t.gross_pnl > 0
-    # 0.9% down -> the second step holds the stop at 99.6, even after a close back inside the first step
-    rows = flat(2) + [(100, 100.1, 99.0, 99.1), (99.1, 99.7, 99.1, 99.5), (99.5, 101, 99.5, 100.8)] + flat(70, 100.8)
-    (t,) = run_backtest(make_bars("X", rows), build_strategy("drift_short"), RISK, NO_SLIP).trades
-    assert t.exit_reason == "stop" and t.exit_price == pytest.approx(99.6)
+    (t,) = run_backtest(make_bars("X", rows), build_strategy("drift_short", lock_steps=[[0.4, 0.2], [0.8, 0.4]]), RISK,
+                        NO_SLIP).trades
+    assert t.exit_reason == "stop" and t.exit_price == pytest.approx(99.8)
+    rows = flat(2) + [(100, 100.1, 99.0, 99.1), (99.1, 99.5, 99.1, 99.5), (99.5, 101, 99.5, 100.8)] + flat(70, 100.8)
     (t,) = run_backtest(make_bars("X", rows), build_strategy("drift_short", lock_steps=[], stop_pct=2.0), RISK,
                         NO_SLIP).trades
     assert t.exit_reason == "time_exit"  # without the lock it rides back up

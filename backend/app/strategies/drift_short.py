@@ -14,18 +14,32 @@ class DriftShort(Strategy):
     v4 skips a stock whose first bar closes more than max_vwap_ext_pct above its VWAP (already bouncing)
     or more than max_change_pct above the previous close (already rallying), the two kinds of entry that
     lost most often. The screener applies the same two checks (TRADING_IN_PLAY_MAX_VWAP_EXT_PCT,
-    TRADING_IN_PLAY_MAX_CHANGE_PCT), so the next drifter takes the slot. And it locks in profit in steps:
-    once a bar closes trigger% in profit, the stop moves to entry - keep% (see lock_steps). Most drift
-    shorts that go 0.4% our way and then lose came back through the entry; now they end slightly up.
-    Backtest on Kite 5m, Feb 2025-Oct 2026, .env settings (liquid pool, top 5, ₹40k, ₹400 risk, 2R
-    target, 13:30 exit), after costs: 340 trades, win 70.6%, +₹12.0k, max drawdown ₹3.7k
-    (v3: 334 trades, win 48.8%, +₹8.6k, drawdown ₹7.2k). 2025: win 71%, +₹8.0k; 2026: win 71%, +₹3.9k
-    (v3 +₹3.1k / +₹5.6k). Nearby settings (VWAP 0.25-0.4%, change 0.75-1.5%, second step 0.6-1.0%)
-    all give 69-71% and +₹10-13k; a 0.3% first step wins 73% but makes +₹7.8k.
+    TRADING_IN_PLAY_MAX_CHANGE_PCT), so the next drifter takes the slot. And it locks in profit: once a
+    bar closes trigger% in profit, the stop moves to entry - keep% (see lock_steps).
+
+    v5 locks only after a close 0.8% in profit (stop to -0.4%). v4 also had a first step at 0.4% (stop to
+    -0.2%), which won 70% of the time but turned winners into ~₹25 trades: in paper, 6-18 Nov 2026, all four
+    v4 trades ended on it for +₹14 to +₹39. Backtest on Kite 5m, Feb 2025-17 Nov 2026, .env settings (liquid
+    pool, ₹40k, ₹400 risk, 2R target, 13:30 exit), after costs, trading only the top-ranked candidate (top 1,
+    one trade a day, as .env does from 2026-11-18): 185 trades, win 61.6%, +₹9.1k, max drawdown ₹3.4k
+    (2025 +₹7.1k, 2026 +₹2.0k); v4's two steps: win 69.2%, +₹5.6k (2025 +₹6.9k, 2026 -₹1.3k); no lock, with
+    5 candidates: win 47%, +₹8.8k against +₹13.1k for the single step. Since July 2026 every variant is flat
+    or losing (v5 top 1: -₹34 over 42 trades).
+
+    Why only the top candidate: with 5 candidates and one or two trade slots, the backtester gives the capital
+    to the best-ranked stock whose limit filled, while a live session gives it to whichever fills first. Top 5,
+    one trade: +₹11.5k when the best-ranked fill takes it, -₹2.7k when the worst-ranked does.
+
+    v6 (2026-11-19) changes no code here, only the screener: no trade on a day NIFTY opened more than 0.3% down
+    (TRADING_IN_PLAY_MIN_MARKET_GAP_PCT=-0.3; it still has to open at or below the previous close). After a big
+    gap-down the market tends to bounce, and those days lost money. Same backtest, Feb 2025-19 Nov 2026: 113
+    trades instead of 187, win 66.4% (62.0%), +₹11.9k (+₹9.7k), ₹105 a trade (₹52), max drawdown ₹2.6k (₹3.4k);
+    2025 +₹6.7k, 2026 +₹5.1k. Every floor from -0.6% to -0.25% beat no floor (+₹11.3k to +₹13.6k); -0.2% and
+    tighter cut winners too (+₹5.5k to +₹9.8k). With drift_late trading the skipped days: +₹16.0k vs +₹14.3k.
     """
 
     key = "drift_short"
-    version = "4"
+    version = "6"
     uses_indicators = False
     defaults = {
         # the bar whose close triggers the entry: 0 = the 09:15 bar (signal at 09:20), 11 = the 10:10 bar (10:15).
@@ -48,7 +62,8 @@ class DriftShort(Strategy):
         "max_change_pct": 1.1,
         # [[trigger %, keep %], ...]: once a bar closes trigger% in profit, the stop moves to keep% in profit
         # (above the ~0.16% round-trip costs on ₹40k, so a locked trade still nets a win). [] = no lock.
-        "lock_steps": [[0.4, 0.2], [0.8, 0.4]],
+        # v4 was [[0.4, 0.2], [0.8, 0.4]].
+        "lock_steps": [[0.8, 0.4]],
     }
 
     def on_bar(self, bar, state):
@@ -92,15 +107,23 @@ class DriftLate(DriftShort):
     (TRADING_IN_PLAY_MAX_MARKET_DAY_RETURN_PCT=0, no opening-gap filter), the stock at or below VWAP
     (TRADING_IN_PLAY_MAX_VWAP_EXT_PCT=0), and TRADING_SHARE_CAPITAL_WITH=drift_short so it never trades on a day
     drift_short has opened a position.
-    Backtest on Kite 5m, Feb 2025-Oct 2026, drift_short's .env risk (₹40k, ₹400 risk, 2R, 13:30 exit), after
-    costs: on the days drift_short made no trade, 180 trades, win 66%, +₹3.8k (2025 +₹3.1k, 2026 +₹0.7k);
-    with drift_short, +₹15.9k (alone +₹12.1k), max drawdown ₹5.3k (₹3.7k). Every 10:15 variant tried
-    (VWAP cap 0 / 0.25%, NIFTY below its open / the previous close / its open - 0.2%) added +₹2.2-3.8k; the
-    same entry on any market day, or at 11:15, did not pay.
+    Backtest on Kite 5m, Feb 2025-17 Nov 2026, drift_short's .env risk (₹40k, ₹400 risk, 2R, 13:30 exit, top
+    candidate only, the 0.8% profit lock), after costs: on the days drift_short made no trade, 118 trades, win
+    60%, +₹4.6k (2025 +₹4.3k, 2026 +₹0.3k; since July 2026 -₹1.9k); with drift_short, +₹13.7k (alone +₹9.1k),
+    max drawdown ₹4.9k (₹3.4k). With v4's two-step lock it made +₹2.6k. In the earlier research (v4's lock,
+    5 candidates) every 10:15 variant tried (VWAP cap 0 / 0.25%, NIFTY below its open / the previous close /
+    its open - 0.2%) added +₹2.2-3.8k; the same entry on any market day, or at 11:15, did not pay.
+
+    v3 (2026-11-19) changes no code here, only the screener: trade only on days NIFTY opened flat or up
+    (TRADING_IN_PLAY_MIN_MARKET_GAP_PCT=0). On the days drift_short v6 leaves idle, gap-down days lost -₹1.9k. Same
+    backtest to 19 Nov 2026, ₹600 risk: 111 trades instead of 155, win 62.2% (58.1%), +₹6.0k (+₹4.1k), 2026
+    +₹1.1k (-₹1.3k), since July -₹1.0k (-₹3.3k), drawdown ₹2.6k (₹5.3k). The filter helped at 6 of 7 entry
+    times from 10:05 to 10:35. The entry time itself stays at 10:15: results jump from bar to bar (10:20 -₹1.0k,
+    10:30 +₹10.8k), which is noise, not an edge.
     """
 
     key = "drift_late"
-    version = "1"
+    version = "3"
     # drift_short as it trades live (.env TRADING_STRATEGY_PARAMS), entered at 10:15 and only at or below VWAP.
     defaults = {**DriftShort.defaults, "entry_bar": 11, "stop": "structure", "target_r": 2.0,
                 "max_vwap_ext_pct": 0.0}

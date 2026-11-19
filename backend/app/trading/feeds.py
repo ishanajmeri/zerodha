@@ -23,6 +23,10 @@ class Tick:
     cum_volume: int | None = None
     bid: float | None = None  # best bid/ask from full-mode market depth, when present
     ask: float | None = None
+    # The exchange's figures for the day so far (full-mode ticks): the official open, and the day's high and low.
+    day_open: float | None = None
+    day_high: float | None = None
+    day_low: float | None = None
 
 
 def best_quotes(depth: dict | None) -> tuple[float | None, float | None]:
@@ -87,7 +91,9 @@ class KiteTickFeed:
                 continue
             ts = t.get("exchange_timestamp") or t.get("last_trade_time")
             bid, ask = best_quotes(t.get("depth"))
-            self.ticks.put(Tick(symbol, float(t["last_price"]), tick_time(ts, now), t.get("volume_traded"), bid, ask))
+            day = t.get("ohlc") or {}
+            self.ticks.put(Tick(symbol, float(t["last_price"]), tick_time(ts, now), t.get("volume_traded"), bid, ask,
+                                day.get("open") or None, day.get("high") or None, day.get("low") or None))
 
     def _on_close(self, _ws, code, reason) -> None:
         self.connected.clear()

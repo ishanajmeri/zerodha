@@ -51,6 +51,26 @@ def test_bar_builder_ohlcv_and_rollover():
     assert bar2.ts == at(9, 20) and bar2.volume == 100
 
 
+def test_first_bar_uses_the_official_open_high_and_low():
+    b = BarBuilder(5)
+    # The feed's first tick is 100.5, but the exchange opened at 100 and has traded 99.5-104.
+    b.on_tick("X", 100.5, at(9, 15, 1), 1000, 100, 100.5, 100)
+    b.on_tick("X", 103, at(9, 16), 1300, 100, 104, 99.5)  # 104 and 99.5 traded between ticks
+    (bar,) = b.on_tick("X", 102, at(9, 20, 2), 1700, 100, 104, 99.5)
+    assert (bar.open, bar.high, bar.low, bar.close, bar.volume) == (100, 104, 99.5, 103, 300)  # volume as before
+    # Later bars are built from ticks alone: the day's high and low are no longer this bar's.
+    b.on_tick("X", 101, at(9, 22), 1900, 100, 104, 99.5)
+    (bar2,) = b.flush(at(9, 25, 5))
+    assert (bar2.open, bar2.high, bar2.low, bar2.close, bar2.volume) == (102, 102, 101, 101, 600)
+
+
+def test_first_bar_ignores_day_figures_that_cannot_be_todays():
+    b = BarBuilder(5)
+    b.on_tick("X", 100.5, at(9, 15, 1), 1000, 90, 95, 88)  # yesterday's range: the tick is outside it
+    (bar,) = b.flush(at(9, 20, 5))
+    assert (bar.open, bar.high, bar.low) == (100.5, 100.5, 100.5)
+
+
 def test_late_ticks_do_not_reopen_emitted_bars():
     b = BarBuilder(1, grace_seconds=0)
     b.on_tick("X", 100, at(9, 15, 10))
@@ -773,3 +793,4 @@ def test_account_capital_leaves_out_a_trader_on_borrowed_capital():
     acct = _account_limits([limits("drift_short", False), limits("noise_breakout", False),
                             limits("drift_late", True)])
     assert acct["capital"] == 80000
+

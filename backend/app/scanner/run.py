@@ -299,7 +299,8 @@ def run_live_day(day: date) -> None:
                 if open_dt <= tick.ts < close_dt:
                     scanner.quotes[tick.symbol] = (tick.bid, tick.ask)
                     scanner.last_tick_at[tick.symbol] = tick.ts
-                    for bar in builder.on_tick(tick.symbol, tick.price, tick.ts, tick.cum_volume):
+                    for bar in builder.on_tick(tick.symbol, tick.price, tick.ts, tick.cum_volume, tick.day_open,
+                                               tick.day_high, tick.day_low):
                         if skip_before is None or bar.ts >= skip_before:
                             scanner.on_bar(bar)
             except queue.Empty:

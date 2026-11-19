@@ -9,6 +9,7 @@ const REASONS: Record<string, string> = {
   max_open_positions: "Max open positions reached",
   opened_through_stop: "Price already through the stop",
   size_below_one_share: "Not enough capital or risk budget for one share",
+  size_below_minimum: "Capital left was under half a full position",
   stale_market_data: "Market data stale",
   already_in_position: "Already in a position in this stock",
   entry_already_pending: "An entry is already pending",

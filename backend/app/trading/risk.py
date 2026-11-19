@@ -24,6 +24,9 @@ class RiskConfig:
     max_open_positions: int = 2
     max_daily_loss: float = 200
     leverage: float = 1.0  # 1.0 = no intraday margin; raise only after checking Zerodha MIS margins
+    # Skip an entry when the capital other positions hold leaves room for less than this share of the size it
+    # would get in an empty account. 0 = take any size from one share up.
+    min_position_fraction: float = 0.5
     allow_shorts: bool = False  # research flag; live shorts also need per-instrument eligibility
     no_new_entries_after: time = time(14, 45)
     exit_warning_at: time = time(14, 45)
@@ -37,6 +40,7 @@ class RiskConfig:
             max_trades_per_day=settings.max_trades_per_day,
             max_open_positions=settings.max_open_positions,
             max_daily_loss=settings.max_daily_loss_inr,
+            min_position_fraction=settings.min_position_fraction,
             no_new_entries_after=_hhmm(settings.no_new_entries_after),
             exit_warning_at=_hhmm(settings.exit_warning_at),
             force_exit_by=_hhmm(settings.force_exit_by),
@@ -63,8 +67,13 @@ def position_size(risk: RiskConfig, side: str, price: float, stop: float, notion
     risk_ps = price - stop if side == "long" else stop - price
     if risk_ps <= 0:
         return 0, "opened_through_stop"
-    qty = math.floor(risk.risk_per_trade / risk_ps)
-    qty = min(qty, math.floor(max(risk.capital * risk.leverage - notional_in_use, 0) / price))
+    wanted = math.floor(risk.risk_per_trade / risk_ps)
+    full = min(wanted, math.floor(risk.capital * risk.leverage / price))  # its size in an empty account
+    qty = min(wanted, math.floor(max(risk.capital * risk.leverage - notional_in_use, 0) / price))
     if qty < 1:
         return 0, "size_below_one_share"
+    if qty < full * risk.min_position_fraction:
+        # What other positions left over: too small to be worth its costs (2026-10-29: 5 shares of VENUSPIPES
+        # next to a full ANANTRAJ position; 2026-11-05: 5 shares of GREAVESCOT with ₹10 at risk).
+        return 0, "size_below_minimum"
     return qty, risk_ps

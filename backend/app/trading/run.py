@@ -86,6 +86,7 @@ def in_play_from_settings() -> InPlayFilter:
                         max_drift_pct=settings.trading_in_play_max_drift_pct,
                         min_signed_gap_pct=settings.trading_in_play_min_signed_gap_pct,
                         max_market_gap_pct=settings.trading_in_play_max_market_gap_pct,
+                        min_market_gap_pct=settings.trading_in_play_min_market_gap_pct,
                         market_symbol=settings.trading_market_symbol,
                         min_turnover_cr=settings.trading_in_play_min_turnover_cr,
                         min_price=settings.trading_in_play_min_price,
@@ -184,9 +185,10 @@ def _process(tick, session: PaperSession, store: PaperStore, b1: BarBuilder, btf
     inst = session.instruments.get(tick.symbol)
     if inst is None:
         return
-    one_min = b1.on_tick(tick.symbol, tick.price, tick.ts, tick.cum_volume)
+    day = (tick.day_open, tick.day_high, tick.day_low)
+    one_min = b1.on_tick(tick.symbol, tick.price, tick.ts, tick.cum_volume, *day)
     store.save_bars(inst.instrument_id, "1m", [b for b in one_min if not _partial(b, skip_before)], source)
-    for bar in btf.on_tick(tick.symbol, tick.price, tick.ts, tick.cum_volume):
+    for bar in btf.on_tick(tick.symbol, tick.price, tick.ts, tick.cum_volume, *day):
         if _partial(bar, skip_before):
             continue  # started mid-bucket: this bar is missing earlier ticks
         store.save_bars(inst.instrument_id, session.timeframe, [bar], source)

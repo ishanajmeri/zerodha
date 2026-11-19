@@ -478,7 +478,7 @@ class PaperSession:
 
     # Routine rejections (no shorting, after cutoff, duplicates) stay on the signal record only.
     _RISK_RULES = {"daily_loss_limit", "max_trades_per_day", "max_open_positions", "stale_market_data",
-                   "size_below_one_share", "opened_through_stop"}
+                   "size_below_one_share", "size_below_minimum", "opened_through_stop"}
 
     def _note_block(self, day: date, reason: str, symbol: str, ts: datetime) -> None:
         if reason not in self._RISK_RULES:

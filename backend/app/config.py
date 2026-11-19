@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     max_trades_per_day: int = Field(default=5, ge=1, le=20)
     min_trades_target: int = Field(default=3, ge=0, le=20)
     max_open_positions: int = Field(default=2, ge=1, le=10)
+    # Skip an entry that other positions' capital would cut below this share of its full size (0 = never skip).
+    min_position_fraction: float = Field(default=0.5, ge=0, le=1)
 
     market_timezone: str = "Asia/Kolkata"
     market_open: str = "09:15"
@@ -64,6 +66,8 @@ class Settings(BaseSettings):
     trading_in_play_max_drift_pct: float | None = None
     trading_in_play_min_signed_gap_pct: float | None = None
     trading_in_play_max_market_gap_pct: float | None = None
+    # ...and skip the day when it opened below this, e.g. -0.3 = no shorts after a big market gap-down.
+    trading_in_play_min_market_gap_pct: float | None = None
     # Data-only market index for the market-gap filter (subscribed and loaded, never traded), e.g. "NIFTY 50".
     trading_market_symbol: str | None = None
     trading_in_play_min_turnover_cr: float | None = None
@@ -138,6 +142,7 @@ class Settings(BaseSettings):
         if self.min_trades_target > self.max_trades_per_day:
             raise ValueError("MIN_TRADES_TARGET cannot exceed MAX_TRADES_PER_DAY")
         return self
+
 
 
 settings = Settings()
