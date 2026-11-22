@@ -16,7 +16,7 @@ live tick stream:
 import logging
 import uuid
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 
 import pandas as pd
@@ -79,6 +79,7 @@ class PendingEntry:
     expires_at: datetime
     reason: dict = field(default_factory=dict)
     limit: float | None = None
+    capital_pools: int = 1  # idle lenders whose capital this entry is sized on (pool_idle_capital)
 
     def limit_reached(self, price: float) -> bool:
         return self.limit is None or (price <= self.limit if self.side == "long" else price >= self.limit)
@@ -98,6 +99,7 @@ class PaperSession:
         allow_shorts: bool = False,
         in_play: InPlayFilter | None = None,
         share_capital_with: tuple[str, ...] = (),
+        pool_idle_capital: bool = False,
     ):
         self.strategy = strategy
         self.instruments = instruments
@@ -112,6 +114,9 @@ class PaperSession:
         # Strategy keys of the traders whose capital this one borrows: it takes no new entry on a day when every
         # one of them has already opened a position. "a|b" is one lender whose capital either trader may use.
         self.share_capital_with = share_capital_with
+        # True: an entry is sized on every idle lender's capital (capital and risk per trade times the number of
+        # idle lenders), instead of on one lender's.
+        self.pool_idle_capital = pool_idle_capital
         # Set while missed bars are being back-filled after a mid-session start.
         self.hold_selection = False
         self.latest_features: dict[str, pd.DataFrame] = {}  # last bar's features per symbol
@@ -244,6 +249,7 @@ class PaperSession:
         bar_end = bar.ts + timedelta(minutes=self.minutes)
         inst = self.instruments[bar.symbol]
         reject = None
+        pools = 1
         if bar.symbol in self.open:
             reject = "already_in_position"
         elif bar.symbol in self.pending:
@@ -260,11 +266,15 @@ class PaperSession:
             lenders = [set(k.split("|")) for k in self.share_capital_with]
             if reject is None and lenders:
                 in_use = self.store.strategies_with_positions(session_date, [k for g in lenders for k in g])
-                if all(in_use & g for g in lenders):
+                idle = sum(1 for g in lenders if not in_use & g)
+                if not idle:
                     reject = "capital_in_use"
+                elif self.pool_idle_capital:
+                    pools = idle
         signal_id = self.store.insert_signal(
             inst.instrument_id, self.strategy.describe(), session_date, sig.side, self.timeframe, bar.close,
-            sig.stop, sig.score, {**sig.reason, "target_r": sig.target_r}, bar_end,
+            sig.stop, sig.score,
+            {**sig.reason, "target_r": sig.target_r, **({"capital_pools": pools} if pools > 1 else {})}, bar_end,
             "rejected" if reject else "approved", reject,
         )
         if reject:
@@ -272,7 +282,7 @@ class PaperSession:
             return
         self.pending[bar.symbol] = PendingEntry(signal_id, bar.symbol, sig.side, sig.stop, sig.target_r,
                                                 session_date, bar_end + timedelta(minutes=self.minutes), sig.reason,
-                                                sig.limit_price)
+                                                sig.limit_price, pools)
 
     def on_clock(self, now: datetime) -> None:
         if self.in_play is not None:
@@ -415,7 +425,10 @@ class PaperSession:
         expected = limit_fill if limit_fill is not None else self.costs.slipped("buy" if long else "sell", price)
         if reject is None:
             in_use = sum(o.entry_price * o.qty for o in self.open.values())
-            qty, risk_ps = position_size(self.risk, p.side, expected, p.stop, in_use)
+            risk = self.risk if p.capital_pools == 1 else replace(
+                self.risk, capital=self.risk.capital * p.capital_pools,
+                risk_per_trade=self.risk.risk_per_trade * p.capital_pools)
+            qty, risk_ps = position_size(risk, p.side, expected, p.stop, in_use)
             if not qty:
                 reject = risk_ps
         if reject:

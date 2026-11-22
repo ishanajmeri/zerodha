@@ -175,7 +175,8 @@ def build_session(store: PaperStore, kind: str, day: date, replay_date: date | N
     in_play = in_play_from_settings() if settings.trading_in_play_top else None
     session = PaperSession(strategy, instruments, risk, OrderManager(build_executor(costs), store), store, tf, costs,
                            history, allow_shorts=settings.allow_short_selling, in_play=in_play,
-                           share_capital_with=tuple(settings.trading_share_capital_with_list))
+                           share_capital_with=tuple(settings.trading_share_capital_with_list),
+                           pool_idle_capital=settings.trading_pool_idle_capital)
     tokens = {int(r["instrument_token"]): s for s, r in rows.items()}
     return session, tokens
 

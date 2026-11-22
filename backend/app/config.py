@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     # one of them has already opened a position (e.g. drift_late borrowing drift_short's).
     # "a|b" is one lender's capital used by either trader: in use once either has opened a position.
     trading_share_capital_with: str = ""
+    # With TRADING_SHARE_CAPITAL_WITH: size an entry on the capital of every lender that is idle, not just one.
+    # Each lender is taken to own STARTING_CAPITAL_INR, so with two idle lenders the capital and the risk per
+    # trade both double. No leverage: it only uses capital that would sit unused that day.
+    trading_pool_idle_capital: bool = False
     trading_symbols: str = ""  # comma-separated NSE symbols
     # "symbols" = trade TRADING_SYMBOLS; "liquid" = the daily pool of every liquid stock on Zerodha's MIS list,
     # rebuilt before each open. The pool needs the screener on (TRADING_IN_PLAY_TOP > 0).

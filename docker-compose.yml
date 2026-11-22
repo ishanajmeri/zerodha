@@ -152,6 +152,9 @@ services:
       # both: 307 trades, losers 119, win 61.2%, +₹39.0k (2025 +₹15.5k, 2026 +₹23.4k). Do not raise 2.0 past ~2.6.
       TRADING_STRATEGY_PARAMS: '{"stop_pct": 1.5, "target_pct": 5, "skip_recent_drop_pct": 0.3, "skip_quiet_range_pct": 2.0}'
       TRADING_SHARE_CAPITAL_WITH: noise_breakout,drift_short|drift_late
+      # From 2026-11-23: on a day neither lender has traded by 10:45 (they never enter later), trade on both ₹40k
+      # pools, ₹80k, instead of one. No leverage. See the backtest note in app/strategies/momentum_long.py.
+      TRADING_POOL_IDLE_CAPITAL: "true"
       STARTING_CAPITAL_INR: "40000"
       RISK_PER_TRADE_INR: "800"  # 2% stop on ₹40k notional
       MAX_RISK_PER_TRADE_INR: "800"

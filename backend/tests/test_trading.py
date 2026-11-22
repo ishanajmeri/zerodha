@@ -308,6 +308,22 @@ def test_borrowed_capital_only_while_a_lender_is_idle():
     assert next(iter(store.signals.values()))["reason"] == "capital_in_use"
 
 
+def test_pooled_idle_capital_sizes_the_entry_on_every_idle_lender():
+    """pool_idle_capital: both lenders idle -> capital and risk per trade double; one idle (or the flag off) -> single."""
+    sig = {("X", at(10, 40)): Signal("long", 98.5, None)}
+    risk = RiskConfig(capital=40_000, risk_per_trade=800, max_daily_loss=800, max_open_positions=1,
+                      no_new_entries_after=time(15, 0), exit_warning_at=time(15, 10), force_exit_by=time(15, 15))
+    for pool, in_use, qty in ((True, set(), 800), (True, {"drift_late"}, 400), (False, set(), 400)):
+        sess, store = make_session(sig, risk=risk)
+        sess.share_capital_with = ("drift_short|drift_late", "noise_breakout")
+        sess.pool_idle_capital = pool
+        store.other_traders_in = in_use
+        feed_bar(sess, "X", at(10, 40), 100, 100.5, 99.8, 100)
+        sess.on_tick("X", 100.0, at(10, 45, 1))
+        assert sess.open["X"].qty == qty, (pool, in_use)  # ₹80k or ₹40k of a ₹100 stock (the stop would allow more)
+        assert next(iter(store.signals.values()))["rationale"].get("capital_pools") == (2 if qty == 800 else None)
+
+
 def test_a_lender_shared_by_two_traders_is_in_use_once_either_trades():
     """A trader borrowing drift_short's capital, which drift_late also uses, lists it as "drift_short|drift_late"."""
     sig = {("X", at(10, 40)): Signal("short", 101.0, None)}

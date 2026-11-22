@@ -21,7 +21,7 @@ class MemoryStore:
                       rationale, created_at, status, decision_reason):
         sid = uuid.uuid4()
         self.signals[sid] = {"side": side, "status": status, "reason": decision_reason, "stop": stop,
-                             "created_at": created_at}
+                             "created_at": created_at, "rationale": rationale}
         return sid
 
     def strategies_with_positions(self, session_date, strategy_keys):

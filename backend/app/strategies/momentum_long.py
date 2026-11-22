@@ -32,6 +32,10 @@ class MomentumLong(Strategy):
     daily range over the previous 3 sessions is that much or less. With 2.0 on top of the 0.3% skip: 307 trades,
     losers 119, win 61.2%, +₹39.0k (2025 +₹15.5k, 2026 +₹23.4k). Every cut-off 1.8-2.6% beat both years; above
     2.6% it cuts winners and falls below no filter at all, so do not raise it.
+    Sizing (2026-11-22, TRADING_POOL_IDLE_CAPITAL on trader-momentum): on a day neither lender has traded by 10:45
+    it trades on both ₹40k pools. Engine, all four traders, Feb 2025-20 Nov 2026: 97 of 267 momentum days at ₹80k,
+    momentum +₹53.0k vs +₹37.7k, account +₹98.3k vs +₹83.0k (2025 +₹35.4k vs +₹32.6k, 2026 +₹62.9k vs +₹50.4k),
+    drawdown ₹6.3k vs ₹4.8k, worst momentum trade -₹1.35k vs -₹0.69k. Same trades, only bigger: no new edge.
     """
 
     key = "momentum_long"
