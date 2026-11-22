@@ -63,6 +63,7 @@ def session_context(df: pd.DataFrame, rvol_sessions: int = 20, range_sessions: i
     rvol                           session volume so far vs the average volume by the same bar of the
                                    previous `rvol_sessions` sessions
     range_pct                      average (high-low)/close of the previous `range_sessions` sessions
+    range3_pct                     the same over the previous 3 sessions only, in % (has the stock been quiet lately)
     drift_pct                      average intraday return, in %, from the open of the session's second bar to
                                    the close of its last bar before `drift_exit`, over the previous
                                    `drift_sessions` sessions (stocks that keep falling during market hours)
@@ -71,6 +72,8 @@ def session_context(df: pd.DataFrame, rvol_sessions: int = 20, range_sessions: i
     day_open                       the session's first open
     noise_sigma                    average |close / day_open - 1| at this time of day over the previous
                                    NOISE_SESSIONS sessions: how far the stock usually is from its open by now
+    ret_3bars_pct                  this bar's close vs the open of the bar two before it, in % (the last 15
+                                   minutes on 5m bars); NaN for the session's first two bars
     """
     sd = df["session_date"]
     bar_index = df.groupby(sd).cumcount()
@@ -83,6 +86,7 @@ def session_context(df: pd.DataFrame, rvol_sessions: int = 20, range_sessions: i
     out["prev_low"] = sd.map(prev["prev_low"])
     out["gap_pct"] = sd.map(daily["open"] / prev["prev_close"] - 1) * 100
     out["range_pct"] = sd.map(prev["range_pct"])
+    out["range3_pct"] = sd.map(prev["range3_pct"])
     out["day_high"] = df["high"].groupby(sd).cummax()
     out["day_low"] = df["low"].groupby(sd).cummin()
     cum = df["volume"].groupby(sd).cumsum()
@@ -93,6 +97,7 @@ def session_context(df: pd.DataFrame, rvol_sessions: int = 20, range_sessions: i
     out["turnover_cr"] = sd.map(prev["turnover_cr"])
     out["sessions_before"] = sd.map(pd.Series(range(len(daily)), index=daily.index))
     out["day_open"] = sd.map(daily["open"])
+    out["ret_3bars_pct"] = (df["close"] / df["open"].groupby(sd).shift(2) - 1) * 100
     if "ts" in df:
         slot = df["ts"].dt.time
         move = (df["close"] / out["day_open"] - 1).abs()
@@ -145,6 +150,7 @@ def _daily_stats(df: pd.DataFrame, daily: pd.DataFrame, range_sessions: int, dri
     out["prev_low"] = daily["low"]
     rng = (daily["high"] - daily["low"]) / daily["close"]
     out["range_pct"] = rng.rolling(range_sessions, min_periods=5).mean() * 100
+    out["range3_pct"] = rng.rolling(3).mean() * 100
     entry = df["open"].where(bar_index == 1).groupby(sd).first()
     before_exit = df["close"].where(df["ts"].dt.time < drift_exit) if "ts" in df else df["close"]
     exit_ = before_exit.groupby(sd).last()
@@ -155,7 +161,7 @@ def _daily_stats(df: pd.DataFrame, daily: pd.DataFrame, range_sessions: int, dri
     return out
 
 
-CONTEXT_COLUMNS = ("prev_close", "prev_high", "prev_low", "range_pct", "drift_pct", "turnover_cr")
+CONTEXT_COLUMNS = ("prev_close", "prev_high", "prev_low", "range_pct", "range3_pct", "drift_pct", "turnover_cr")
 
 
 def next_session_context(df: pd.DataFrame, rvol_sessions: int = 20, range_sessions: int = 14,
@@ -197,6 +203,7 @@ def session_features(today: pd.DataFrame, ctx: dict) -> pd.DataFrame:
     out["rvol"] = out["volume"].cumsum() / out["bar_index"].map(ctx["rvol_base"]).replace(0, np.nan)
     out["sessions_before"] = ctx["sessions_before"]
     out["day_open"] = out["open"].iloc[0] if len(out) else np.nan
+    out["ret_3bars_pct"] = (out["close"] / out["open"].shift(2) - 1) * 100
     out["noise_sigma"] = pd.to_datetime(out["ts"]).dt.time.map(ctx.get("noise_sigma", {})).astype(float) \
         if len(out) else np.nan
     out["vwap"] = session_vwap(out) if len(out) else np.nan

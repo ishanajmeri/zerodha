@@ -213,7 +213,8 @@ def test_session_context_is_causal():
     full = add_features(bars)
     cut = 1500
     partial = add_features(bars.iloc[:cut])
-    cols = ["prev_close", "prev_high", "prev_low", "gap_pct", "range_pct", "day_high", "day_low", "rvol", "drift_pct", "noise_sigma"]
+    cols = ["prev_close", "prev_high", "prev_low", "gap_pct", "range_pct", "range3_pct", "day_high", "day_low", "rvol", "drift_pct",
+            "noise_sigma"]
     pd.testing.assert_frame_equal(full[cols].iloc[:cut].reset_index(drop=True), partial[cols].reset_index(drop=True))
 
 
@@ -228,7 +229,7 @@ def test_session_features_match_add_features():
     want = want[want["session_date"] == last].reset_index(drop=True)
     got = session_features(bars[bars["session_date"] == last], next_session_context(bars[bars["session_date"] < last]))
     cols = ["bar_index", "prev_close", "prev_high", "prev_low", "gap_pct", "range_pct", "day_high", "day_low", "rvol",
-            "drift_pct", "turnover_cr", "sessions_before", "day_open", "noise_sigma", "vwap"]
+            "drift_pct", "turnover_cr", "sessions_before", "day_open", "noise_sigma", "vwap", "ret_3bars_pct", "range3_pct"]
     pd.testing.assert_frame_equal(got[cols], want[cols], check_dtype=False)
 
 
@@ -548,6 +549,35 @@ def test_momentum_long_buys_a_strong_leader_on_the_1040_bar_only():
     assert s.on_bar(bar(17, vwap=101.6), {}) is None  # below VWAP
     trial = build_strategy("momentum_long", stop_pct=1.5, target_pct=5).on_bar(bar(17), {})
     assert trial.stop == pytest.approx(101.5 * 0.985) and trial.target_r == pytest.approx(5 / 1.5)
+    v3 = build_strategy("momentum_long", skip_recent_drop_pct=0.3)
+    assert v3.on_bar(bar(17, ret_3bars_pct=-0.3), {}) is None  # fell 0.3% over the last 15 minutes
+    assert v3.on_bar(bar(17, ret_3bars_pct=-0.29), {}) is not None
+    assert v3.on_bar(bar(17), {}) is not None  # no value (e.g. too few bars): no skip
+    assert s.on_bar(bar(17, ret_3bars_pct=-2.0), {}) is not None  # off by default
+    quiet = build_strategy("momentum_long", skip_quiet_range_pct=2.0)
+    assert quiet.on_bar(bar(17, range3_pct=2.0), {}) is None  # the last 3 sessions averaged a 2% range
+    assert quiet.on_bar(bar(17, range3_pct=2.01), {}) is not None
+    assert quiet.on_bar(bar(17), {}) is not None  # no value (too little history): no skip
+    assert s.on_bar(bar(17, range3_pct=0.5), {}) is not None  # off by default
+
+
+def test_range3_pct_is_the_previous_three_sessions_average_range():
+    bars = random_walk("X", date(2026, 8, 3), date(2026, 8, 12), seed=7)
+    f = add_features(bars)
+    days = list(f["session_date"].unique())
+    d = bars.groupby("session_date").agg(h=("high", "max"), l=("low", "min"), c=("close", "last"))
+    rng = (d["h"] - d["l"]) / d["c"] * 100
+    assert f.loc[f["session_date"].isin(days[:3]), "range3_pct"].isna().all()
+    got = f.loc[f["session_date"] == days[4], "range3_pct"]
+    assert got.nunique() == 1 and got.iloc[0] == pytest.approx(rng.loc[days[1:4]].mean())
+
+
+def test_ret_3bars_pct_is_the_last_three_bars_move():
+    bars = random_walk("X", date(2026, 8, 3), date(2026, 8, 10), seed=7)
+    f = add_features(bars)
+    day = f[f["session_date"] == f["session_date"].iloc[-1]].reset_index(drop=True)
+    assert day["ret_3bars_pct"].iloc[:2].isna().all()
+    assert day["ret_3bars_pct"].iloc[17] == pytest.approx((day["close"].iloc[17] / day["open"].iloc[15] - 1) * 100)
 
 
 def test_intraday_leader_screen():
