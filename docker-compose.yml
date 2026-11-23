@@ -63,7 +63,11 @@ services:
       TRADER_NAME: trader-noise
       TRADING_BUILDS_POOL: "false"  # waits for the pool `trader` builds
       TRADING_STRATEGY: noise_breakout
-      TRADING_STRATEGY_PARAMS: "{}"
+      # From 2026-11-24: move the stop to breakeven later, once a bar closes 1.3% in profit (default 0.8%), locking
+      # 0.5% (default 0.3%). Backtest Feb 2025-20 Nov 2026: +₹37.6k vs +₹25.5k (2025 +₹8.7k vs +₹6.7k, 2026 +₹28.9k
+      # vs +₹18.8k), drawdown ₹4.4k vs ₹5.0k, but losers 53 vs 43 (win 58.9% vs 66.7%). Triggers 0.9-1.6% all beat
+      # both years; 1.8%+ loses 2025, so do not raise it. Set to "{}" to go back.
+      TRADING_STRATEGY_PARAMS: '{"breakeven_trigger_pct": 1.3, "breakeven_offset_pct": 0.5}'
       STARTING_CAPITAL_INR: "40000"
       RISK_PER_TRADE_INR: "800"  # 2% stop on ₹40k notional
       MAX_RISK_PER_TRADE_INR: "800"
@@ -115,7 +119,12 @@ services:
       TRADER_NAME: trader-drift-late
       TRADING_BUILDS_POOL: "false"  # waits for the pool `trader` builds
       TRADING_STRATEGY: drift_late
-      TRADING_STRATEGY_PARAMS: "{}"
+      # From 2026-11-24: minimum stop 1.25% (default 1.0%) and exit at 14:30 (.env: 13:30). Backtest Feb 2025-20 Nov
+      # 2026: +₹10.3k vs +₹6.0k (2025 +₹6.0k vs +₹4.9k, 2026 +₹4.3k vs +₹1.1k), losers 38 vs 42, drawdown ₹2.7k vs
+      # ₹2.6k. With the 1.25% stop every exit 13:30-15:15 beat both years.
+      TRADING_STRATEGY_PARAMS: '{"min_stop_pct": 1.25}'
+      EXIT_WARNING_AT: "14:25"
+      FORCE_EXIT_BY: "14:30"
       TRADING_SHARE_CAPITAL_WITH: drift_short
       TRADING_IN_PLAY_BAR: "12"  # select after the 10:10 bar closes
       TRADING_IN_PLAY_MAX_MARKET_GAP_PCT: none  # NIFTY opened flat or up (v3: gap-down days lost)...
