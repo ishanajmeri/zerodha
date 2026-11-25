@@ -134,6 +134,11 @@ services:
       TRADING_IN_PLAY_MIN_MARKET_GAP_PCT: "0"
       TRADING_IN_PLAY_MAX_MARKET_DAY_RETURN_PCT: "0"  # ...but NIFTY below its open at 10:15
       TRADING_IN_PLAY_MAX_VWAP_EXT_PCT: "0"
+      # From 2026-11-26: trade only when the top drifter falls at least 1.0%/day in market hours (.env: -0.10).
+      # Top 1 is ranked by drift, so this skips weak days rather than swapping stocks. Backtest Feb 2025-25 Nov
+      # 2026: 67 trades vs 111, losers 20 vs 38, win 70% vs 66%, +₹10.9k vs +₹10.3k (2025 +₹5.5k vs +₹6.3k,
+      # 2026 +₹5.4k vs +₹4.0k), drawdown ₹1.8k vs ₹2.7k. Every floor -0.95 to -1.2 gave +₹9.7-11.8k.
+      TRADING_IN_PLAY_MAX_DRIFT_PCT: "-1.0"
     stop_grace_period: 30s
     depends_on:
       db:
