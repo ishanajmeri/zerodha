@@ -7,7 +7,9 @@
     "dev:backend": "./scripts/backend-env.sh .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir backend/app",
     "dev:dashboard": "npm --prefix dashboard run dev",
     "pool": "npm run db && ./scripts/backend-env.sh .venv/bin/python -m app.cli build-pool",
-    "setup": "npm install && npm --prefix dashboard install && .venv/bin/pip install -r backend/requirements.txt"
+    "stop:dev": "./scripts/stop-dev.sh",
+    "stop": "npm run stop:dev && docker compose stop",
+    "setup":"npm install && npm --prefix dashboard install && .venv/bin/pip install -r backend/requirements.txt"
   },
   "devDependencies": {
     "concurrently": "9.2.1"
