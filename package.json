@@ -1,0 +1,15 @@
+{
+  "name": "zerodha-bot",
+  "private": true,
+  "scripts": {
+    "dev": "npm run db && concurrently -k -n api,web -c blue,magenta \"npm:dev:backend\" \"npm:dev:dashboard\"",
+    "db": "docker compose up -d --wait db",
+    "dev:backend": "./scripts/backend-env.sh .venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir backend/app",
+    "dev:dashboard": "npm --prefix dashboard run dev",
+    "pool": "npm run db && ./scripts/backend-env.sh .venv/bin/python -m app.cli build-pool",
+    "setup": "npm install && npm --prefix dashboard install && .venv/bin/pip install -r backend/requirements.txt"
+  },
+  "devDependencies": {
+    "concurrently": "9.2.1"
+  }
+}
