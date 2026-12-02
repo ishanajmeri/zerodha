@@ -50,7 +50,7 @@ services:
         condition: service_healthy
 
   trader-noise:
-    # Second paper trader: noise_breakout with its own ₹40k (`trader` runs drift_short on another ₹40k).
+    # Second paper trader: noise_breakout with its own ₹1.25L (`trader` runs drift_short on another ₹1.25L).
     # Settings here override .env; "none" switches off a .env screener filter that only drift_short uses.
     build:
       context: ./backend
@@ -71,10 +71,10 @@ services:
       # TRADING_IN_PLAY_MIN_VWAP_EXT_PCT). Backtest: 100 trades vs 129, losers 35 vs 53, +₹44.0k vs +₹37.6k
       # (2025 +₹12.0k, 2026 +₹32.0k); 1.55-1.75 all beat both years, 1.8+ loses 2026, so do not raise it.
       TRADING_STRATEGY_PARAMS: '{"breakeven_trigger_pct": 1.3, "breakeven_offset_pct": 0.5, "min_vwap_ext_pct": 1.7}'
-      STARTING_CAPITAL_INR: "40000"
-      RISK_PER_TRADE_INR: "800"  # 2% stop on ₹40k notional
-      MAX_RISK_PER_TRADE_INR: "800"
-      MAX_DAILY_LOSS_INR: "800"
+      STARTING_CAPITAL_INR: "125000"  # from 2026-11-29 (was 40000); see .env
+      RISK_PER_TRADE_INR: "2500"  # 2% stop on ₹1.25L notional
+      MAX_RISK_PER_TRADE_INR: "2500"
+      MAX_DAILY_LOSS_INR: "2500"
       MAX_TRADES_PER_DAY: "1"
       MAX_OPEN_POSITIONS: "1"
       NO_NEW_ENTRIES_AFTER: "15:00"
@@ -146,7 +146,7 @@ services:
 
   trader-momentum:
     # Experimental paper trader: momentum_long on borrowed capital. At 10:45 it buys the day's heaviest-volume
-    # leader and rides it to 15:15, using noise_breakout's ₹40k on a day `trader-noise` has opened no position, or
+    # leader and rides it to 15:15, using noise_breakout's ₹1.25L on a day `trader-noise` has opened no position, or
     # else drift_short's when neither `trader` (drift_short) nor `trader-drift-late` has. Engine backtest,
     # Feb 2025-Oct 2026: 74% of days, win 58.3%, 2025 +₹5.6k, 2026 +₹13.4k, drawdown ₹5.8k.
     # Fragile in research (see app/strategies/momentum_long.py): judge it on paper before trusting it.
@@ -169,13 +169,13 @@ services:
       # both: 307 trades, losers 119, win 61.2%, +₹39.0k (2025 +₹15.5k, 2026 +₹23.4k). Do not raise 2.0 past ~2.6.
       TRADING_STRATEGY_PARAMS: '{"stop_pct": 1.5, "target_pct": 5, "skip_recent_drop_pct": 0.3, "skip_quiet_range_pct": 2.0}'
       TRADING_SHARE_CAPITAL_WITH: noise_breakout,drift_short|drift_late
-      # From 2026-11-23: on a day neither lender has traded by 10:45 (they never enter later), trade on both ₹40k
-      # pools, ₹80k, instead of one. No leverage. See the backtest note in app/strategies/momentum_long.py.
+      # From 2026-11-23: on a day neither lender has traded by 10:45 (they never enter later), trade on both ₹1.25L
+      # pools, ₹2.5L, instead of one. No leverage. See the backtest note in app/strategies/momentum_long.py.
       TRADING_POOL_IDLE_CAPITAL: "true"
-      STARTING_CAPITAL_INR: "40000"
-      RISK_PER_TRADE_INR: "800"  # 2% stop on ₹40k notional
-      MAX_RISK_PER_TRADE_INR: "800"
-      MAX_DAILY_LOSS_INR: "800"
+      STARTING_CAPITAL_INR: "125000"  # one pot; ₹2.5L when both are idle. From 2026-11-29 (was 40000)
+      RISK_PER_TRADE_INR: "2500"  # 2% stop on ₹1.25L notional
+      MAX_RISK_PER_TRADE_INR: "2500"
+      MAX_DAILY_LOSS_INR: "2500"
       MAX_TRADES_PER_DAY: "1"
       MAX_OPEN_POSITIONS: "1"
       NO_NEW_ENTRIES_AFTER: "15:00"
