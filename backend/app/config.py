@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Literal
 
 from pydantic import Field, SecretStr, model_validator
@@ -55,6 +56,14 @@ class Settings(BaseSettings):
     # Each lender is taken to own STARTING_CAPITAL_INR, so with two idle lenders the capital and the risk per
     # trade both double. No leverage: it only uses capital that would sit unused that day.
     trading_pool_idle_capital: bool = False
+    # Compounding: size each day's entries on what the whole account is worth at the start of that day, instead of
+    # on a fixed STARTING_CAPITAL_INR. Equity = TRADING_ACCOUNT_CAPITAL_INR + net P&L of every closed live trade by
+    # TRADING_ACCOUNT_STRATEGIES from TRADING_COMPOUND_SINCE up to yesterday. Capital and risk per trade (this
+    # trader's STARTING_CAPITAL_INR / RISK_PER_TRADE_INR) are both multiplied by equity / TRADING_ACCOUNT_CAPITAL_INR,
+    # so losses shrink the sizes too. Unset TRADING_COMPOUND_SINCE = fixed capital. No leverage either way.
+    trading_compound_since: date | None = None
+    trading_account_capital_inr: float = Field(default=0, ge=0)
+    trading_account_strategies: str = ""  # comma-separated strategy keys whose trades are the account's P&L
     trading_symbols: str = ""  # comma-separated NSE symbols
     # "symbols" = trade TRADING_SYMBOLS; "liquid" = the daily pool of every liquid stock on Zerodha's MIS list,
     # rebuilt before each open. The pool needs the screener on (TRADING_IN_PLAY_TOP > 0).
@@ -116,6 +125,10 @@ class Settings(BaseSettings):
         return [s.strip().upper() for s in self.trading_symbols.split(",") if s.strip()]
 
     @property
+    def trading_account_strategies_list(self) -> list[str]:
+        return [s.strip() for s in self.trading_account_strategies.split(",") if s.strip()]
+
+    @property
     def trading_share_capital_with_list(self) -> list[str]:
         return [s.strip() for s in self.trading_share_capital_with.split(",") if s.strip()]
 
@@ -143,6 +156,9 @@ class Settings(BaseSettings):
             )
         if self.risk_per_trade_inr > self.max_risk_per_trade_inr:
             raise ValueError("RISK_PER_TRADE_INR cannot exceed MAX_RISK_PER_TRADE_INR")
+        if self.trading_compound_since and not (self.trading_account_capital_inr > 0
+                                                 and self.trading_account_strategies_list):
+            raise ValueError("TRADING_COMPOUND_SINCE needs TRADING_ACCOUNT_CAPITAL_INR and TRADING_ACCOUNT_STRATEGIES")
         if self.min_trades_target > self.max_trades_per_day:
             raise ValueError("MIN_TRADES_TARGET cannot exceed MAX_TRADES_PER_DAY")
         return self

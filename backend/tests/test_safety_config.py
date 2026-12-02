@@ -38,3 +38,14 @@ def test_live_execution_configuration_is_rejected():
     )
     assert result.returncode != 0
     assert "Live execution is not implemented in V1" in result.stderr
+
+
+def test_compounding_needs_an_account():
+    env = os.environ.copy()
+    env["TRADING_COMPOUND_SINCE"] = "2026-11-30"
+    env["TRADING_ACCOUNT_CAPITAL_INR"] = "0"  # set, not removed, so a local .env cannot fill them in
+    env["TRADING_ACCOUNT_STRATEGIES"] = ""
+    result = subprocess.run([sys.executable, "-c", "from app.config import settings"], env=env, capture_output=True,
+                            text=True)
+    assert result.returncode != 0
+    assert "TRADING_COMPOUND_SINCE needs" in result.stderr

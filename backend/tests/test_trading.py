@@ -18,7 +18,7 @@ from app.trading.execution import (
 )
 from app.trading.feeds import replay_ticks
 from app.trading.risk import RiskConfig
-from app.trading.session import Instrument, PaperSession
+from app.trading.session import Account, Instrument, PaperSession
 from tests.bars import make_bars, random_walk
 from tests.memory_store import MemoryStore
 
@@ -322,6 +322,52 @@ def test_pooled_idle_capital_sizes_the_entry_on_every_idle_lender():
         sess.on_tick("X", 100.0, at(10, 45, 1))
         assert sess.open["X"].qty == qty, (pool, in_use)  # ₹80k or ₹40k of a ₹100 stock (the stop would allow more)
         assert next(iter(store.signals.values()))["rationale"].get("capital_pools") == (2 if qty == 800 else None)
+
+
+def test_compounding_sizes_on_the_account_equity_at_the_start_of_the_day():
+    """Account: capital and risk times equity / starting capital, where equity counts the account's closed trades
+    from `since` up to yesterday - not today's, not before `since`, not other strategies'."""
+    sig = {("X", at(10, 40)): Signal("long", 98.5, None)}
+    risk = RiskConfig(capital=125_000, risk_per_trade=2_500, max_daily_loss=2_500, max_open_positions=1,
+                      no_new_entries_after=time(15, 0), exit_warning_at=time(15, 10), force_exit_by=time(15, 15))
+    day = at(10, 40).date()
+    since = day - timedelta(days=30)
+    cases = (
+        ([], 1250),                                                        # ₹1.25L of a ₹100 stock
+        ([("drift_short", day - timedelta(days=3), 100_000),
+          ("noise_breakout", day - timedelta(days=1), 25_000)], 1875),     # equity ₹3.75L -> x1.5
+        ([("noise_breakout", day - timedelta(days=1), -50_000)], 1000),    # losses shrink it: x0.8
+        ([("drift_short", day, 250_000),                                   # today's trade: not yet
+          ("drift_short", since - timedelta(days=1), 250_000),             # before since: not counted
+          ("other", day - timedelta(days=1), 250_000)], 1250),             # not in the account
+    )
+    for trades, qty in cases:
+        sess, store = make_session(sig, risk=risk)
+        sess.account = Account(250_000, ("drift_short", "noise_breakout", "momentum_long"), since)
+        store.account_trades = trades
+        feed_bar(sess, "X", at(10, 40), 100, 100.5, 99.8, 100)
+        sess.on_tick("X", 100.0, at(10, 45, 1))
+        assert sess.open["X"].qty == qty, trades
+        assert sess.snapshot(at(10, 46))["equity_scale"] == qty / 1250
+
+
+def test_compounding_multiplies_with_pooled_idle_capital():
+    sig = {("X", at(10, 40)): Signal("long", 98.5, None)}
+    risk = RiskConfig(capital=125_000, risk_per_trade=2_500, max_daily_loss=2_500, max_open_positions=1,
+                      no_new_entries_after=time(15, 0), exit_warning_at=time(15, 10), force_exit_by=time(15, 15))
+    sess, store = make_session(sig, risk=risk)
+    sess.share_capital_with = ("drift_short|drift_late", "noise_breakout")
+    sess.pool_idle_capital = True
+    sess.account = Account(250_000, ("momentum_long",), at(10, 40).date() - timedelta(days=10))
+    store.account_trades = [("momentum_long", at(10, 40).date() - timedelta(days=1), 125_000)]
+    feed_bar(sess, "X", at(10, 40), 100, 100.5, 99.8, 100)
+    sess.on_tick("X", 100.0, at(10, 45, 1))
+    assert sess.open["X"].qty == 3750  # both pots (x2) on equity ₹3.75L (x1.5): ₹3.75L of a ₹100 stock
+
+
+def test_no_account_means_fixed_capital():
+    sess, _ = make_session({})
+    assert sess.equity_scale(at(10, 0).date()) == 1.0 and "equity_scale" not in sess.snapshot(at(10, 0))
 
 
 def test_a_lender_shared_by_two_traders_is_in_use_once_either_trades():

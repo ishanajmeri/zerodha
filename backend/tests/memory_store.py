@@ -16,6 +16,10 @@ class MemoryStore:
         self.stop_updates: list = []
         self.exit_requested: dict = {}  # position id -> limit price (None = market) the user asked to close at
         self.other_traders_in: set[str] = set()  # strategy keys whose traders opened a position today
+        self.account_trades: list[tuple] = []  # (strategy_key, session_date, net) of other live trades
+
+    def account_net(self, strategy_keys, since, before):
+        return sum(n for k, d, n in self.account_trades if k in set(strategy_keys) and since <= d < before)
 
     def insert_signal(self, instrument_id, strategy, session_date, side, timeframe, entry_reference, stop, score,
                       rationale, created_at, status, decision_reason):

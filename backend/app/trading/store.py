@@ -270,6 +270,20 @@ class PaperStore:
             ).fetchall()
         return {r["strategy_key"] for r in rows}
 
+    def account_net(self, strategy_keys, since: date, before: date) -> float:
+        """Net P&L of the closed live-data trades of these strategies with since <= session_date < before."""
+        with connect() as conn:
+            row = conn.execute(
+                """
+                SELECT COALESCE(sum(t.net_pnl), 0) AS net
+                FROM trades t JOIN paper_runs r ON r.id = t.run_id
+                WHERE r.kind = 'live_data' AND r.strategy_key = ANY(%s) AND t.session_date >= %s
+                  AND t.session_date < %s
+                """,
+                (list(strategy_keys), since, before),
+            ).fetchone()
+        return float(row["net"])
+
     def exit_requests(self, position_ids) -> dict[uuid.UUID, float | None]:
         """Which of these open positions the user has asked, from the dashboard, to close: id -> limit price
         (None = at market)."""

@@ -68,6 +68,15 @@ class OpenPosition:
         return (price - self.entry_price) * self.qty if self.side == "long" else (self.entry_price - price) * self.qty
 
 
+@dataclass(frozen=True)
+class Account:
+    """Compounding: the whole account's starting capital, the strategies whose closed trades are its P&L, and the
+    first session counted. Each day's entries are sized on capital and risk times equity / capital."""
+    capital: float
+    strategies: tuple[str, ...]
+    since: date
+
+
 @dataclass
 class PendingEntry:
     signal_id: uuid.UUID
@@ -100,6 +109,7 @@ class PaperSession:
         in_play: InPlayFilter | None = None,
         share_capital_with: tuple[str, ...] = (),
         pool_idle_capital: bool = False,
+        account: Account | None = None,
     ):
         self.strategy = strategy
         self.instruments = instruments
@@ -117,6 +127,8 @@ class PaperSession:
         # True: an entry is sized on every idle lender's capital (capital and risk per trade times the number of
         # idle lenders), instead of on one lender's.
         self.pool_idle_capital = pool_idle_capital
+        self.account = account  # None = fixed capital
+        self._equity_scale: dict[date, float] = {}
         # Set while missed bars are being back-filled after a mid-session start.
         self.hold_selection = False
         self.latest_features: dict[str, pd.DataFrame] = {}  # last bar's features per symbol
@@ -425,9 +437,9 @@ class PaperSession:
         expected = limit_fill if limit_fill is not None else self.costs.slipped("buy" if long else "sell", price)
         if reject is None:
             in_use = sum(o.entry_price * o.qty for o in self.open.values())
-            risk = self.risk if p.capital_pools == 1 else replace(
-                self.risk, capital=self.risk.capital * p.capital_pools,
-                risk_per_trade=self.risk.risk_per_trade * p.capital_pools)
+            mult = p.capital_pools * self.equity_scale(p.session_date)
+            risk = self.risk if mult == 1 else replace(
+                self.risk, capital=self.risk.capital * mult, risk_per_trade=self.risk.risk_per_trade * mult)
             qty, risk_ps = position_size(risk, p.side, expected, p.stop, in_use)
             if not qty:
                 reject = risk_ps
@@ -453,6 +465,19 @@ class PaperSession:
         self.open[p.symbol] = pos
         self.day_trades[p.session_date] += 1
         self._manage(pos, price, ts)  # the entry tick may already be through the stop
+
+    def equity_scale(self, day: date) -> float:
+        """Account equity at the start of `day` / its starting capital (1.0 without compounding). Fixed for the day,
+        so every trader in the account sizes the day's entries on the same equity."""
+        if self.account is None:
+            return 1.0
+        if day not in self._equity_scale:
+            net = self.store.account_net(self.account.strategies, self.account.since, day)
+            equity = max(self.account.capital + net, 0.0)
+            self._equity_scale[day] = equity / self.account.capital
+            log.info("Account equity for %s: ₹%.0f (₹%.0f + ₹%.0f since %s), sizes x%.4f", day, equity,
+                     self.account.capital, net, self.account.since, self._equity_scale[day])
+        return self._equity_scale[day]
 
     def _manage(self, pos: OpenPosition, price: float, ts: datetime) -> None:
         if pos.symbol not in self.open:
@@ -515,6 +540,7 @@ class PaperSession:
             "max_tick_age_s": round(max(ages), 1) if ages else None,
             "trades_today": self.day_trades[today],
             "realized_today": round(self.day_net[today], 2),
+            **({"equity_scale": round(self.equity_scale(today), 4)} if self.account else {}),
             "open_positions": open_positions,
             "pending": sorted(self.pending),
             "last_prices": {k: v for k, v in self.last_price.items()},
