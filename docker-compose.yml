@@ -44,6 +44,18 @@ services:
     command: ["python", "-m", "app.trading.run", "live"]
     env_file:
       - .env
+    environment:
+      # From 2026-12-09 drift_short shares its ₹1.25L pot with order_fade (`trader-fade`), which has first call on it:
+      # both enter at 09:20, so drift_short holds its limit entry for 5 seconds and takes no trade on a day
+      # order_fade has entered. Engine trade lists, all five traders, Feb 2025-7 Dec 2026: one shared pot (₹2.5L in
+      # all) +₹469.8k, losing trades 230, ₹422k lost on them, drawdown ₹18.5k, worst day -₹4.7k; order_fade on a pot
+      # of its own (₹3.75L in all) +₹520.1k, 249, ₹468k, ₹20.3k, -₹6.8k; without order_fade +₹418.4k. drift_short
+      # first instead of order_fade: +₹452.7k. To undo: delete these two lines, restore the other traders'
+      # TRADING_SHARE_CAPITAL_WITH and give trader-fade its own account again (see its block).
+      TRADING_SHARE_CAPITAL_WITH: order_fade
+      # 5 seconds (was 10 for a few hours on 2026-12-09): live market entries have filled 1-3 seconds after the candle
+      # closed, and on 1-minute candles a full minute's wait cost drift_short 14 of 112 fills, so keep it short.
+      TRADING_ENTRY_DELAY_SECONDS: "5"
     stop_grace_period: 30s
     depends_on:
       db:
@@ -70,7 +82,11 @@ services:
       # Also from 2026-11-24: the 09:45 close must be 1.7% beyond VWAP (was 1.5%; keep in step with
       # TRADING_IN_PLAY_MIN_VWAP_EXT_PCT). Backtest: 100 trades vs 129, losers 35 vs 53, +₹44.0k vs +₹37.6k
       # (2025 +₹12.0k, 2026 +₹32.0k); 1.55-1.75 all beat both years, 1.8+ loses 2026, so do not raise it.
-      TRADING_STRATEGY_PARAMS: '{"breakeven_trigger_pct": 1.3, "breakeven_offset_pct": 0.5, "min_vwap_ext_pct": 1.7}'
+      # From 2026-12-09: no trade when the pick's previous session had a 10%+ high-low range (skip_prev_range_pct).
+      # Backtest Feb 2025-7 Dec 2026 at ₹1.25L: 92 trades vs 103, losers 28 vs 36, win 69.6% vs 65.0%, +₹162.5k vs
+      # +₹151.1k (2025 +₹47.5k vs +₹42.6k, 2026 +₹115.0k vs +₹108.5k), drawdown ₹9.2k vs ₹11.4k. Cut-offs 9-12% all
+      # beat both years. Weak evidence: 11 trades, and a shuffle test gives p = 0.14. Remove the key to switch it off.
+      TRADING_STRATEGY_PARAMS: '{"breakeven_trigger_pct": 1.3, "breakeven_offset_pct": 0.5, "min_vwap_ext_pct": 1.7, "skip_prev_range_pct": 10}'
       STARTING_CAPITAL_INR: "125000"  # from 2026-11-29 (was 40000); see .env
       RISK_PER_TRADE_INR: "2500"  # 2% stop on ₹1.25L notional
       MAX_RISK_PER_TRADE_INR: "2500"
@@ -128,7 +144,7 @@ services:
       TRADING_STRATEGY_PARAMS: '{"min_stop_pct": 1.25}'
       EXIT_WARNING_AT: "14:25"
       FORCE_EXIT_BY: "14:30"
-      TRADING_SHARE_CAPITAL_WITH: drift_short
+      TRADING_SHARE_CAPITAL_WITH: drift_short|order_fade  # the drift pot: free only if neither has traded
       TRADING_IN_PLAY_BAR: "12"  # select after the 10:10 bar closes
       TRADING_IN_PLAY_MAX_MARKET_GAP_PCT: none  # NIFTY opened flat or up (v3: gap-down days lost)...
       TRADING_IN_PLAY_MIN_MARKET_GAP_PCT: "0"
@@ -168,7 +184,7 @@ services:
       # Also skip it when the pick has been quiet: average daily range of the previous 3 sessions 2% or less. With
       # both: 307 trades, losers 119, win 61.2%, +₹39.0k (2025 +₹15.5k, 2026 +₹23.4k). Do not raise 2.0 past ~2.6.
       TRADING_STRATEGY_PARAMS: '{"stop_pct": 1.5, "target_pct": 5, "skip_recent_drop_pct": 0.3, "skip_quiet_range_pct": 2.0}'
-      TRADING_SHARE_CAPITAL_WITH: noise_breakout,drift_short|drift_late
+      TRADING_SHARE_CAPITAL_WITH: noise_breakout,drift_short|drift_late|order_fade
       # From 2026-11-23: on a day neither lender has traded by 10:45 (they never enter later), trade on both ₹1.25L
       # pools, ₹2.5L, instead of one. No leverage. See the backtest note in app/strategies/momentum_long.py.
       TRADING_POOL_IDLE_CAPITAL: "true"
@@ -195,6 +211,61 @@ services:
       TRADING_IN_PLAY_EXCLUDE: NIFTYBEES,BANKBEES,JUNIORBEES
       TRADING_IN_PLAY_MAX_DRIFT_PCT: none
       TRADING_IN_PLAY_MIN_SIGNED_GAP_PCT: none
+      TRADING_IN_PLAY_MAX_MARKET_GAP_PCT: none
+      TRADING_IN_PLAY_MIN_MARKET_GAP_PCT: none
+      TRADING_IN_PLAY_MAX_CHANGE_PCT: none
+      TRADING_IN_PLAY_MAX_VWAP_EXT_PCT: none
+    stop_grace_period: 30s
+    depends_on:
+      db:
+        condition: service_healthy
+
+  trader-fade:
+    # Fifth paper trader (experimental, from 2026-12-09): order_fade on the drift pot (₹1.25L), with first call on it:
+    # on a day it enters, drift_short and drift_late do not trade and momentum_long cannot borrow that pot (see
+    # `trader`). At 09:20 it shorts the biggest gap-up among stocks that announced an order win on NSE since the
+    # last close (list fetched before the open and again just after it; no list, no trade), 2% stop, out at 15:15.
+    # Engine backtest of these settings on 5-minute candles, 28 Jan 2025-7 Dec 2026: 114 trades, win 64.0%, +₹101.7k
+    # (2025 +₹60.1k, 2026 +₹41.6k), drawdown ₹6.7k. Found after ~100 cuts of the same data and never tested out of
+    # sample (see app/strategies/order_fade.py): judge it on paper before trusting it.
+    build:
+      context: ./backend
+    container_name: trading-bot-trader-fade
+    restart: unless-stopped
+    command: ["python", "-m", "app.trading.run", "live"]
+    env_file:
+      - .env
+    environment:
+      TRADER_NAME: trader-fade
+      TRADING_BUILDS_POOL: "false"  # waits for the pool `trader` builds
+      TRADING_STRATEGY: order_fade
+      TRADING_STRATEGY_PARAMS: '{}'  # defaults: gap up 1%+, 2% stop (.env holds drift_short's)
+      # The drift pot; it compounds with the whole ₹2.5L account like the others (.env). For a pot of its own again:
+      # TRADING_COMPOUND_SINCE "2026-12-09", TRADING_ACCOUNT_CAPITAL_INR "125000", TRADING_ACCOUNT_STRATEGIES order_fade.
+      STARTING_CAPITAL_INR: "125000"
+      RISK_PER_TRADE_INR: "2500"  # 2% stop on ₹1.25L notional
+      MAX_RISK_PER_TRADE_INR: "2500"
+      MAX_DAILY_LOSS_INR: "2500"
+      MAX_TRADES_PER_DAY: "1"
+      MAX_OPEN_POSITIONS: "1"
+      NO_NEW_ENTRIES_AFTER: "15:00"
+      EXIT_WARNING_AT: "15:10"
+      FORCE_EXIT_BY: "15:15"
+      # Screener: after the 09:15 bar, among stocks with an overnight order win that opened 1%+ above the previous
+      # close on 2.5x or more their usual 09:15-09:20 volume, the one with the largest gap. Turnover (₹30 crore) and
+      # history checks come from .env.
+      # The volume floor (2026-12-09): a gap-up nobody traded has no crowd to fade. Same backtest: 114 trades vs 159,
+      # losers 41 vs 64, win 64.0% vs 59.7%, +₹101.7k vs +₹95.9k (2025 +₹60.1k vs +₹59.5k, 2026 +₹41.6k vs +₹36.4k),
+      # ₹75k lost on losers vs ₹122k, drawdown ₹6.7k vs ₹9.9k. Floors 1-4 all made +₹95-102k with fewer losers; 2026
+      # was better at every floor, 2025 a little lower at most, so this buys fewer losses, not more profit.
+      TRADING_IN_PLAY_TOP: "1"
+      TRADING_IN_PLAY_BAR: "1"
+      TRADING_IN_PLAY_MIN_RVOL: "2.5"
+      TRADING_IN_PLAY_RANK: gap
+      TRADING_IN_PLAY_MIN_SIGNED_GAP_PCT: "1"  # keep in step with order_fade's min_gap_pct
+      TRADING_IN_PLAY_MAX_PRICE: "40000"  # at least one share within ₹40k
+      TRADING_IN_PLAY_EXCLUDE: NIFTYBEES,BANKBEES,JUNIORBEES
+      TRADING_IN_PLAY_MAX_DRIFT_PCT: none
       TRADING_IN_PLAY_MAX_MARKET_GAP_PCT: none
       TRADING_IN_PLAY_MIN_MARKET_GAP_PCT: none
       TRADING_IN_PLAY_MAX_CHANGE_PCT: none

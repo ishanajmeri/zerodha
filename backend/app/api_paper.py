@@ -485,6 +485,83 @@ def risk_events(run: str = "live", day: date | None = Query(None, alias="date"),
         ).fetchall()
 
 
+@router.get("/paper/order-wins")
+def order_wins(run: str = "live", day: date | None = Query(None, alias="date")):
+    """order_fade's day: the stocks that announced an order win on NSE since the last close (as the trader read
+    them just after the open), which of them were in the pool, what the screener picked, and the trade.
+    `status`: "complete" (the list arrived), "unavailable" (NSE could not be read after the open), "waiting"
+    (no list recorded yet for that session, e.g. before 09:15) or "not_running" (no order_fade trader that day)."""
+    where, params = _run_filter(run, "e")
+    sig_where, _ = _run_filter(run, "s")
+    with connect() as conn:
+        if day is None:
+            if run == "live":
+                day = datetime.now(IST).date()
+            else:
+                last = conn.execute(
+                    f"SELECT max(e.session_date) AS d FROM risk_events e JOIN paper_runs r ON r.id = e.run_id "
+                    f"WHERE {where} AND r.strategy_key = 'order_fade'", params).fetchone()
+                day = last["d"] or datetime.now(IST).date()
+        events = conn.execute(
+            f"""
+            SELECT e.created_at, e.severity, e.rule_key, e.message, e.context
+            FROM risk_events e JOIN paper_runs r ON r.id = e.run_id
+            WHERE {where} AND r.strategy_key = 'order_fade' AND e.session_date = %(d)s
+              AND e.rule_key IN ('order_wins', 'order_wins_unavailable', 'in_play_selection')
+            ORDER BY e.created_at
+            """,
+            {**params, "d": day},
+        ).fetchall()
+        run_where = "r.kind = 'live_data'" if run == "live" else "r.id = %(run_id)s"
+        ran = conn.execute(
+            f"SELECT 1 FROM paper_runs r WHERE {run_where} AND r.strategy_key = 'order_fade' AND "
+            f"(coalesce(r.replay_date, (r.started_at AT TIME ZONE 'Asia/Kolkata')::date)) = %(d)s LIMIT 1",
+            {**params, "d": day},
+        ).fetchone()
+        signal = conn.execute(
+            f"""
+            SELECT s.created_at, i.tradingsymbol AS symbol, s.side, s.entry_reference, s.stop_reference, s.score,
+                   s.status, s.decision_reason, s.rationale, p.status AS position_status, t.entry_price, t.exit_time,
+                   t.exit_price, t.exit_reason, t.net_pnl
+            FROM signals s JOIN instruments i ON i.id = s.instrument_id
+            LEFT JOIN positions p ON p.signal_id = s.id LEFT JOIN trades t ON t.position_id = p.id
+            WHERE {sig_where} AND s.strategy_key = 'order_fade' AND s.session_date = %(d)s
+            ORDER BY s.created_at DESC LIMIT 1
+            """,
+            {**params, "d": day},
+        ).fetchone()
+    wins = next((e for e in reversed(events) if e["rule_key"] == "order_wins"), None)
+    failed = next((e for e in reversed(events) if e["rule_key"] == "order_wins_unavailable"), None)
+    selection = next((e for e in reversed(events) if e["rule_key"] == "in_play_selection"), None)
+    picked = set((selection or {}).get("context", {}).get("symbols") or [])
+    announced: list[dict] = []
+    if wins is not None:
+        ctx = wins["context"] or {}
+        in_pool = set(ctx.get("in_pool") or [])
+        announced = [{"symbol": sym, "announced_at": at, "in_pool": sym in in_pool, "picked": sym in picked}
+                     for sym, at in sorted((ctx.get("announced_at") or {}).items(), key=lambda kv: kv[1])]
+    elif failed is not None:
+        before_open = (failed["context"] or {}).get("symbols") or []
+        announced = [{"symbol": sym, "announced_at": None, "in_pool": None, "picked": sym in picked}
+                     for sym in sorted(before_open)]
+    status = "complete" if wins else "unavailable" if failed else "waiting" if ran else "not_running"
+    if signal is not None:
+        signal = {**signal, "entry_reference": _f(signal["entry_reference"]),
+                  "stop_reference": _f(signal["stop_reference"]), "score": _f(signal["score"]),
+                  "entry_price": _f(signal["entry_price"]), "exit_price": _f(signal["exit_price"]),
+                  "net_pnl": _f(signal["net_pnl"])}
+    return {
+        "session_date": day,
+        "status": status,
+        "fetched_at": wins and wins["created_at"],
+        "error": failed and failed["message"],
+        "announced": announced,
+        "selection": selection and {"at": selection["created_at"], "symbols": sorted(picked),
+                                    "reason": (selection["context"] or {}).get("reason")},
+        "signal": signal,
+    }
+
+
 @router.get("/backtests")
 def backtests(limit: int = Query(100, le=1000)):
     with connect() as conn:

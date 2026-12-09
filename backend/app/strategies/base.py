@@ -69,6 +69,9 @@ class Strategy(ABC):
     # False: bars carry only OHLCV, bar_index and the session context (gap, drift, rvol, ...), so the
     # paper session can skip the EMA/RSI/ATR/VWAP/opening-range pass over the full history on every bar.
     uses_indicators: ClassVar[bool] = True
+    # True: the screener may only pick stocks that announced an order win since the last close; the trader
+    # fetches that list from NSE (app.market.news) and trades nothing without it.
+    needs_order_wins: ClassVar[bool] = False
 
     def __init__(self, **params: Any):
         unknown = set(params) - set(self.defaults)

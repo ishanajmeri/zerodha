@@ -3,6 +3,11 @@
 Execution assumptions (conservative on purpose):
 - A signal produced on bar t's close is filled at bar t+1's open, with slippage. A limit signal fills
   (without slippage) only if bar t+1 trades through its limit, at the limit or the better open.
+- A market entry cannot fill into a price lock: a short when the signal bar is flat at the session low (the
+  stock sits on its lower price band and nobody is buying), or a long when it is flat at the session high.
+  It fills at bar t+1's close if that bar closed off its own extreme (two-way trade resumed), else not at all.
+  The paper trader does the same on ticks: it waits for the first tick back off the extreme, until the
+  signal expires.
 - Quantity comes from the risk budget and the distance between the actual fill and
   the stop, then is capped by available capital (capital x leverage).
 - If one bar touches both stop and target, the stop is assumed to have hit first.
@@ -127,6 +132,7 @@ class _Engine:
         self.day_trades: Counter = Counter()
         self.day_net: Counter = Counter()
         self.last_bar: dict[str, Any] = {}
+        self.session_range: dict[tuple[str, date], tuple[float, float]] = {}  # (low, high) through the last bar
         self.skipped: Counter = Counter()
         self.day: date | None = None
 
@@ -148,9 +154,13 @@ class _Engine:
                 self._close(pos, prev.ts, prev.close, "session_gap", "sell" if pos.side == "long" else "buy")
 
         fills = [(bar, self.pending.pop(bar.symbol)) for bar in rows if bar.symbol in self.pending]
+        late: list[tuple[Any, Signal]] = []
         for bar, (sig_session, sig) in sorted(fills, key=lambda f: -f[1][1].score):
             if sig_session != bar.session_date:
                 self.skipped["signal_expired_overnight"] += 1
+                continue
+            if sig.limit_price is None and self._price_locked(bar, sig.side):
+                late.append((bar, sig))
                 continue
             self._try_enter(bar, sig)
 
@@ -158,8 +168,20 @@ class _Engine:
             if bar.symbol in self.open:
                 self._manage(self.open[bar.symbol], bar)
 
+        # Entries held back by a price lock fill at this bar's close, after the bar has been managed: the
+        # position did not exist while the bar traded.
+        for bar, sig in late:
+            freed = bar.close > bar.low if sig.side == "short" else bar.close < bar.high
+            if freed:
+                self.skipped["entry_delayed_price_lock"] += 1
+                self._try_enter(bar, sig, reference=bar.close)
+            else:
+                self._skip("entry_price_locked")
+
         for bar in rows:
             self.last_bar[bar.symbol] = bar
+            lo, hi = self.session_range.get((bar.symbol, bar.session_date), (bar.low, bar.high))
+            self.session_range[(bar.symbol, bar.session_date)] = (min(lo, bar.low), max(hi, bar.high))
             state = self.session_state.setdefault((bar.symbol, bar.session_date), {})
             pos = self.open.get(bar.symbol)
             if pos is not None:
@@ -174,7 +196,21 @@ class _Engine:
             else:
                 self.pending[bar.symbol] = (bar.session_date, sig)
 
-    def _try_enter(self, bar, sig: Signal) -> None:
+    def _price_locked(self, bar, side: str) -> bool:
+        """True when the signal bar (the one before `bar`) was flat at the session extreme a `side` entry sells or
+        buys into: the stock is pinned on its price band and that side cannot trade."""
+        prev = self.last_bar.get(bar.symbol)
+        if prev is None or prev.session_date != bar.session_date or prev.high != prev.low:
+            return False
+        lo, hi = self.session_range[(bar.symbol, bar.session_date)]
+        if lo == hi:  # one price all session: yesterday's close tells an upper lock from a lower one
+            ref = getattr(prev, "prev_close", None)
+            if ref is None or ref != ref:
+                return False
+            return prev.close < ref if side == "short" else prev.close > ref
+        return prev.close <= lo if side == "short" else prev.close >= hi
+
+    def _try_enter(self, bar, sig: Signal, reference: float | None = None) -> None:
         r, day = self.risk, bar.session_date
         blocked = entry_block_reason(r, bar.ts.time(), self.day_trades[day], self.day_net[day], len(self.open))
         if blocked:
@@ -186,7 +222,8 @@ class _Engine:
                 return self._skip("limit_not_filled")
             price = min(lim, bar.open) if long else max(lim, bar.open)
         else:
-            price = self.costs.slipped("buy" if long else "sell", bar.open)
+            reference = bar.open if reference is None else reference
+            price = self.costs.slipped("buy" if long else "sell", reference)
         in_use = sum(t.entry_price * t.qty for t in self.open.values())
         qty, risk_ps = position_size(r, sig.side, price, sig.stop, in_use)
         if not qty:
@@ -199,7 +236,7 @@ class _Engine:
             symbol=bar.symbol, side=sig.side, session_date=day, qty=qty, entry_time=bar.ts,
             entry_price=price, stop=sig.stop, target=target, initial_risk=risk_ps * qty,
             fees=self.costs.order_charges("buy" if long else "sell", price, qty),
-            slippage=0.0 if sig.limit_price is not None else abs(price - bar.open) * qty,
+            slippage=0.0 if sig.limit_price is not None else abs(price - reference) * qty,
             signal={"score": sig.score, **sig.reason},
         )
         self.open[bar.symbol] = trade

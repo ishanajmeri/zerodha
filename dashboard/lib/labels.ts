@@ -16,10 +16,14 @@ const REASONS: Record<string, string> = {
   short_not_permitted: "Shorting not permitted (not on the MIS list)",
   limit_not_filled: "Limit entry not filled in time",
   no_tick_before_expiry: "No price tick before the entry expired",
+  capital_in_use: "Shared capital already used by another trader today",
+  price_locked: "Price stayed locked at its band limit (no counterparty) until the entry expired",
   // risk event rules
   in_play_selection: "Stock selection",
   market_data: "Market data",
   open_before_force_exit: "Force-exit warning",
+  order_wins: "Order-win announcements",
+  order_wins_unavailable: "Order-win announcements unavailable",
 };
 
 const EXITS: Record<string, string> = {

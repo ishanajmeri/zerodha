@@ -7,6 +7,11 @@ import type { LivePosition, LivePositions, ManualExit } from "@/lib/types";
 
 const LIMIT_BAND_PCT = 20; // same rule as the API: further than this from the last price is almost surely a typo
 
+/** TradingView writes NSE symbols with "&" and "-" as "_" (M&M → NSE:M_M, BAJAJ-AUTO → NSE:BAJAJ_AUTO). */
+export function tradingViewUrl(symbol: string): string {
+  return `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(`NSE:${symbol.toUpperCase().replace(/[^A-Z0-9]/g, "_")}`)}`;
+}
+
 async function call(id: string, method: "POST" | "DELETE", limit?: number): Promise<void> {
   const res = await fetch(`/api/paper/positions/${id}/exit`, {
     method,
@@ -202,7 +207,11 @@ export function PositionsView() {
                 {rows.map((p) => (
                   <tr key={p.id}>
                     <td className="muted">{p.strategy_key}</td>
-                    <td>{p.symbol}</td>
+                    <td style={{ whiteSpace: "nowrap" }}>
+                      {p.symbol}
+                      <a className="chart-btn" href={tradingViewUrl(p.symbol)} target="_blank" rel="noopener noreferrer"
+                        title={`Open ${p.symbol} chart on TradingView`}>Chart ↗</a>
+                    </td>
                     <td><span className="pill">{p.side}</span></td>
                     <td className="num">{p.qty}</td>
                     <td>{fmt.time(p.opened_at)}</td>

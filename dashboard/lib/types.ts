@@ -203,3 +203,20 @@ export type LivePositions = {
   realized_today: Record<string, number>;
   realized_today_total: number;
 };
+
+export type OrderWin = { symbol: string; announced_at: string | null; in_pool: boolean | null; picked: boolean };
+
+export type OrderWins = {
+  session_date: string;
+  status: "complete" | "unavailable" | "waiting" | "not_running";
+  fetched_at: string | null;
+  error: string | null;
+  announced: OrderWin[];
+  selection: { at: string; symbols: string[]; reason: string | null } | null;
+  signal: {
+    created_at: string; symbol: string; side: string; entry_reference: number | null; stop_reference: number | null;
+    score: number | null; status: string; decision_reason: string | null; rationale: Record<string, unknown>;
+    position_status: string | null; entry_price: number | null; exit_time: string | null; exit_price: number | null;
+    exit_reason: string | null; net_pnl: number | null;
+  } | null;
+};

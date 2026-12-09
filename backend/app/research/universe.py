@@ -62,6 +62,9 @@ class InPlayFilter:
     min_close_vwap_pct: float | None = None
     # Skip stocks closing more than this % above the previous close (drift_short: already rallying).
     max_change_pct: float | None = None
+    # order_fade: only these stocks (the ones that announced an order win since the last close) may be picked;
+    # an empty list means none. None = no such check. Set by the trader each day, not from the settings.
+    news_symbols: tuple[str, ...] | None = None
 
     def describe(self) -> dict:
         return asdict(self)
@@ -86,6 +89,8 @@ def stock_checks(rows: pd.DataFrame, flt: InPlayFilter) -> dict[str, pd.Series]:
         checks[f"price ≤ ₹{flt.max_price:g}"] = rows["prev_close"] <= flt.max_price
     if flt.min_sessions is not None:
         checks[f"≥ {flt.min_sessions} sessions of history"] = rows["sessions_before"] >= flt.min_sessions
+    if flt.news_symbols is not None:
+        checks["order win announced overnight"] = rows["symbol"].isin(flt.news_symbols)
     if flt.exclude_symbols:
         checks["not excluded"] = ~rows["symbol"].isin(flt.exclude_symbols)
     day_ret = (rows["close"] / rows["day_open"] - 1) * 100

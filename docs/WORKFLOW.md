@@ -16,7 +16,7 @@ If this doc and those files disagree, the files are right.
  (~500 stocks)         → picks 1 stock → enters → manages → exits
 ```
 
-There are 4 traders. Each one is a separate Docker container running one strategy:
+There are 5 traders. Each one is a separate Docker container running one strategy:
 
 | Container           | Strategy        | Direction  | Picks at | Exits by |
 |---------------------|-----------------|------------|----------|----------|
@@ -24,6 +24,7 @@ There are 4 traders. Each one is a separate Docker container running one strateg
 | `trader-drift-late` | drift_late      | Short      | 10:15    | 14:30    |
 | `trader-noise`      | noise_breakout  | Long/Short | 09:45    | 15:15    |
 | `trader-momentum`   | momentum_long   | Long       | 10:45    | 15:15    |
+| `trader-fade`       | order_fade      | Short      | 09:20    | 15:15    |
 
 Plus:
 - `scanner`: watches stocks and records breakdowns. Read-only, it never trades.
@@ -38,6 +39,9 @@ Plus:
   - **Noise pot**: used by noise_breakout.
 - **momentum_long has no pot of its own.** It borrows a pot that is still unused at 10:45.
   If both pots are unused, it trades with both (₹80k).
+- **order_fade trades the drift pot and goes first** (from 2026-12-09). On a day it enters at 09:20,
+  drift_short and drift_late do not trade and momentum_long cannot borrow that pot. drift_short waits 5 seconds
+  at 09:20 so that order_fade's entry is on record before it decides.
 - Each trader takes **max 1 trade per day** and stops for the day after losing **₹800**.
 
 **How many shares?**
@@ -176,6 +180,7 @@ When a stock breaks far outside it, the move often continues.
 - Close at least **1.7% beyond VWAP** in the trade direction
 - Gapped the same way (long needs a gap up, short needs a gap down)
 - Turnover ≥ ₹100 crore, price up to ₹40,000, no index ETFs
+- Yesterday's high was less than 10% above yesterday's low (after a wilder day than that, no trade)
 
 **Rank:** furthest beyond the band → #1.
 About 2 days in 3, no stock passes and it sits out.
@@ -226,6 +231,38 @@ About 2 days in 3, no stock passes and it sits out.
 
 ---
 
+### E. order_fade: "short the gap-up after an order win" (experimental)
+
+**Idea:** a stock that opens sharply higher on an order-win announcement often gives the jump back during the day.
+
+**The news list:** the trader reads NSE's corporate announcements before the open and again just after 09:15.
+A stock is on the list if it announced an order win (NSE subjects "Bagging/Receiving of orders/contracts" or
+"Awarding of order(s)/contract(s)") between yesterday's close (15:30) and today's open (09:15), and did not
+also publish financial results in that time.
+If NSE can't be read, there is **no trade** that day (the dashboard shows a warning).
+
+**Picks at 09:20.** Short only.
+
+**Stock filters:**
+- On today's news list
+- Opened **1% or more** above yesterday's close
+- First candle's volume ≥ **2.5×** normal for 09:15-09:20
+- Turnover ≥ ₹30 crore, price up to ₹40,000, no index ETFs
+
+**Rank:** biggest gap up → #1.
+
+**Entry:** at market, just after 09:20. Do not move it later: in backtests the edge is gone by about 09:26.
+
+**Stop:** 2% above the 09:20 price.
+
+**Exits (whichever first):**
+1. Stop hit
+2. **15:15** → close
+
+No target and no profit lock.
+
+---
+
 ## 6. Step 4: Enter and manage the trade
 
 Same for every strategy:
@@ -259,13 +296,15 @@ You can also exit a trade by hand from the dashboard (Positions page).
 | 02:30  | Pool built with yesterday's Kite login (if still valid)              |
 | 08:30  | Pool rebuilt if the night build failed (log in to Kite before this)  |
 | 09:15  | Market opens; traders start building 5-min candles                   |
-| 09:20  | **drift_short** picks 1 stock, places a limit short                  |
+| 09:15  | **order_fade** re-reads NSE's announcements (the overnight list)     |
+| 09:20  | **drift_short** picks 1 stock, places a limit short (stands aside if order_fade entered) |
+| 09:20  | **order_fade** shorts the biggest order-win gap-up (or nothing)      |
 | 09:45  | **noise_breakout** picks 1 stock (or nothing)                        |
 | 10:15  | **drift_late** picks 1 stock, only if drift_short didn't trade       |
 | 10:45  | **momentum_long** picks 1 stock, only if a pot is free               |
 | 13:30  | drift_short closes                                                   |
 | 14:30  | drift_late closes                                                    |
-| 15:15  | noise_breakout and momentum_long close                               |
+| 15:15  | noise_breakout, momentum_long and order_fade close                   |
 
 ---
 
@@ -274,6 +313,7 @@ You can also exit a trade by hand from the dashboard (Positions page).
 - **Not logged in to Kite** → no pool, no live data, no trades.
 - **Mac goes to sleep** → the trader freezes and misses the day. Keep the Mac awake (e.g. `caffeinate`).
 - **Stale data** → no new entries until fresh prices come in.
+- **NSE announcements blocked or changed** → order_fade has no list and does not trade (the others are unaffected).
 
 ---
 
@@ -282,6 +322,7 @@ You can also exit a trade by hand from the dashboard (Positions page).
 | What                         | File                                           |
 |------------------------------|------------------------------------------------|
 | Pool build                   | `backend/app/market/pool.py`                   |
+| NSE order-win announcements  | `backend/app/market/news.py`, `backend/app/trading/news.py` |
 | Stock filters + ranking      | `backend/app/research/universe.py`             |
 | Drift, rvol, noise band math | `backend/app/research/indicators.py`           |
 | Strategies                   | `backend/app/strategies/*.py`                  |

@@ -36,6 +36,11 @@ class DriftShort(Strategy):
     trades instead of 187, win 66.4% (62.0%), +₹11.9k (+₹9.7k), ₹105 a trade (₹52), max drawdown ₹2.6k (₹3.4k);
     2025 +₹6.7k, 2026 +₹5.1k. Every floor from -0.6% to -0.25% beat no floor (+₹11.3k to +₹13.6k); -0.2% and
     tighter cut winners too (+₹5.5k to +₹9.8k). With drift_late trading the skipped days: +₹16.0k vs +₹14.3k.
+
+    From 2026-12-09 it shares its pot with order_fade, which has first call (settings on `trader` in
+    docker-compose.yml): no drift_short trade on a day order_fade has entered. A scan of 26 entry measures the
+    same day (previous-day and 5-day return, distance from the 20-day high, first-bar shape, volume, NIFTY, news,
+    weekday, the stock's last trade) found nothing beyond chance, so the rules here are unchanged.
     """
 
     key = "drift_short"

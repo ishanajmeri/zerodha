@@ -33,6 +33,11 @@ class NoiseBreakout(Strategy):
     +₹23.6k, win 42%, drawdown ₹6.9k). Mar-Dec 2025, not used to pick the settings: +₹8.1k, win 69.2%
     (v2 +₹1.4k). Nearby settings hold up (1.25-1.75% beyond VWAP: 65-72% win in 2026); a later lock
     (1.2% -> +0.5%) made more in 2026 (+₹33.4k) but won only 59.6% in 2025.
+
+    skip_prev_range_pct (2026-12-09, set on trader-noise): no trade when the day's strongest breakout is in a stock
+    whose previous session's high was that much or more above its low (10 = a 10% day). After such a day the noise
+    band is stale and the breakout tends to fail. See trader-noise in docker-compose.yml for the backtest; it rests
+    on about a dozen trades, so it is a weak rule.
     """
 
     key = "noise_breakout"
@@ -52,6 +57,8 @@ class NoiseBreakout(Strategy):
         # None = no giveback stop
         "giveback_trigger_pct": 3.0,
         "giveback_pct": 30.0,
+        # None = no check; e.g. 10: no entry if the previous session's high was 10% or more above its low
+        "skip_prev_range_pct": None,
     }
 
     def on_bar(self, bar, state):
@@ -69,6 +76,10 @@ class NoiseBreakout(Strategy):
         if (p["min_strength"] is not None and strength < p["min_strength"]) or \
                 (p["min_vwap_ext_pct"] is not None and not ext >= p["min_vwap_ext_pct"]) or \
                 (p["min_trend_gap_pct"] is not None and not trend_gap > p["min_trend_gap_pct"]):
+            return None
+        prev_high, prev_low = getattr(bar, "prev_high", None), getattr(bar, "prev_low", None)
+        if p["skip_prev_range_pct"] is not None and not is_missing(prev_high, prev_low) and prev_low > 0 and \
+                (prev_high / prev_low - 1) * 100 >= p["skip_prev_range_pct"]:
             return None
         k = p["stop_pct"] / 100
         stop = bar.close * (1 - k) if side == 1 else bar.close * (1 + k)

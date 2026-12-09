@@ -29,6 +29,7 @@ from app.strategies import build_strategy
 from app.trading.candles import Bar, BarBuilder, bucket_start
 from app.trading.execution import OrderManager, build_executor
 from app.trading.feeds import KiteTickFeed, replay_ticks
+from app.trading.news import OrderWinNews
 from app.trading.risk import RiskConfig
 from app.trading.session import Account, Instrument, PaperSession
 from app.trading.store import PaperStore
@@ -180,7 +181,8 @@ def build_session(store: PaperStore, kind: str, day: date, replay_date: date | N
     session = PaperSession(strategy, instruments, risk, OrderManager(build_executor(costs), store), store, tf, costs,
                            history, allow_shorts=settings.allow_short_selling, in_play=in_play,
                            share_capital_with=tuple(settings.trading_share_capital_with_list),
-                           pool_idle_capital=settings.trading_pool_idle_capital, account=account)
+                           pool_idle_capital=settings.trading_pool_idle_capital, account=account,
+                           entry_delay_seconds=settings.trading_entry_delay_seconds)
     tokens = {int(r["instrument_token"]): s for s, r in rows.items()}
     return session, tokens
 
@@ -225,6 +227,8 @@ def run_replay(day: date) -> dict:
         raise SystemExit(f"{day} is not an NSE trading day")
     store = PaperStore()
     session, _ = build_session(store, "replay", day, replay_date=day)
+    if getattr(session.strategy, "needs_order_wins", False):
+        OrderWinNews(session, store, day).load(now_ist(), at=datetime.combine(day, SESSION_OPEN, IST))
     symbols = list(session.instruments)
     bars = load_bars(symbols, "1m", day, day)
     minutes = 1
@@ -341,6 +345,10 @@ def run_live_day(day: date) -> None:
     session, tokens = build_session(store, "live_data", day, symbols=symbols)
     session.restore(store.live_state(day, session.strategy.key), day)
     session.prime_session(day)
+    news = None
+    if getattr(session.strategy, "needs_order_wins", False):
+        news = OrderWinNews(session, store, day)
+        news.load(now_ist())
     feed = KiteTickFeed(current_session()["access_token"], tokens)
     feed.start()
     started = now_ist()
@@ -397,6 +405,8 @@ def run_live_day(day: date) -> None:
                 else:
                     catch_up_due = now + timedelta(seconds=10)
                 now = now_ist()
+            if news is not None:
+                news.poll(now)
             _flush(now, session, store, b1, btf, "websocket", skip_before)
             if open_dt <= now < close_dt:
                 ages = [(now - t).total_seconds() for t in session.last_tick_at.values()]

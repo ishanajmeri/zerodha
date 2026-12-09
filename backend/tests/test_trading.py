@@ -156,6 +156,45 @@ def test_signal_fills_on_next_tick_then_hits_target():
     assert not sess.open and sess.day_trades[DAY] == 1
 
 
+def test_short_at_a_lower_band_lock_fills_on_the_first_tick_back_up():
+    sess, store = make_session({("X", at(9, 30)): Signal("short", 97.0, 2.0)}, allow_shorts=True, short_eligible=True)
+    feed_bar(sess, "X", at(9, 25), 100, 100.2, 99.8, 100)
+    feed_bar(sess, "X", at(9, 30), 95, 95, 95, 95)  # pinned at the session low
+    sess.on_tick("X", 95.0, at(9, 35, 1))  # still at the lock: no buyers
+    sess.on_tick("X", 90.0, at(9, 36))  # band moved down
+    assert not sess.open and list(sess.pending) == ["X"]
+    sess.on_tick("X", 90.4, at(9, 37))  # first tick back up
+    assert sess.open["X"].entry_price == 90.4
+
+
+def test_short_at_a_lower_band_lock_expires_if_the_price_never_lifts():
+    sess, store = make_session({("X", at(9, 30)): Signal("short", 97.0, 2.0)}, allow_shorts=True, short_eligible=True)
+    feed_bar(sess, "X", at(9, 25), 100, 100.2, 99.8, 100)
+    feed_bar(sess, "X", at(9, 30), 95, 95, 95, 95)
+    sess.on_tick("X", 95.0, at(9, 35, 1))
+    sess.on_tick("X", 90.0, at(9, 38))
+    sess.on_clock(at(9, 40, 1))
+    s = next(iter(store.signals.values()))
+    assert not sess.open and s["status"] == "expired" and s["reason"] == "price_locked"
+
+
+def test_long_is_not_held_back_by_a_lower_band_lock():
+    sess, store = make_session({("X", at(9, 30)): Signal("long", 94.0, 2.0)})
+    feed_bar(sess, "X", at(9, 25), 100, 100.2, 99.8, 100)
+    feed_bar(sess, "X", at(9, 30), 95, 95, 95, 95)
+    sess.on_tick("X", 95.0, at(9, 35, 1))
+    assert sess.open["X"].entry_price == 95.0
+
+
+def test_short_into_an_upper_band_lock_fills_at_once():
+    # Pinned at one price since the open, above yesterday's close: an upper lock, where a short finds buyers.
+    sess, store = make_session({("X", at(9, 15)): Signal("short", 112.0, 2.0)}, allow_shorts=True, short_eligible=True)
+    feed_bar(sess, "X", at(15, 10) - timedelta(days=3), 100, 100.2, 99.8, 100)
+    feed_bar(sess, "X", at(9, 15), 110, 110, 110, 110)
+    sess.on_tick("X", 110.0, at(9, 20, 1))
+    assert sess.open["X"].entry_price == 110.0
+
+
 def test_stop_exits_at_market_tick():
     sess, store = make_session({("X", at(9, 30)): Signal("long", 99.0, 2.0)})
     feed_bar(sess, "X", at(9, 30), 100, 100.5, 99.8, 100)
@@ -856,3 +895,137 @@ def test_account_capital_leaves_out_a_trader_on_borrowed_capital():
                             limits("drift_late", True)])
     assert acct["capital"] == 80000
 
+
+
+# --- order_fade: the overnight order-win list ----------------------------------
+
+def _fade_session(store, symbols=("X", "Y", "Z")):
+    from app.research.universe import InPlayFilter
+    from app.strategies import build_strategy
+
+    instruments = {s: Instrument(s, i + 1, short_eligible=True) for i, s in enumerate(symbols)}
+    risk = RiskConfig(capital=125_000, risk_per_trade=2_500, max_daily_loss=2_500, allow_shorts=True)
+    return PaperSession(build_strategy("order_fade"), instruments, risk, OrderManager(PaperExecutor(NO_SLIP), store),
+                        store, "5m", NO_SLIP, history=_history(symbols), allow_shorts=True,
+                        in_play=InPlayFilter(top_n=1, min_rvol=0, rank_by="gap", min_signed_gap_pct=1.0))
+
+
+def _fade_open(sess):
+    feed_bar(sess, "X", at(9, 15), 102, 102.5, 101.5, 102)  # gapped up 2% (previous close 100)
+    feed_bar(sess, "Y", at(9, 15), 103, 103.5, 102.5, 103)  # gapped up 3%
+    feed_bar(sess, "Z", at(9, 15), 100.5, 100.6, 100.2, 100.4)  # gapped up 0.5%
+    sess.on_clock(at(9, 20, 5))
+
+
+def test_order_fade_shorts_the_biggest_gap_up_among_the_order_win_stocks():
+    store = MemoryStore()
+    sess = _fade_session(store)
+    sess.prime_session(DAY)
+    sess.set_news_symbols({"X": at(8, 30), "Z": at(8, 40)})  # Y gapped more but announced nothing
+    _fade_open(sess)
+    assert sess.selection[DAY] == {"X"} and list(sess.pending) == ["X"]
+    sess.on_tick("X", 102.1, at(9, 20, 6))
+    pos = sess.open["X"]
+    assert pos.side == "short" and pos.stop == pytest.approx(102 * 1.02) and pos.target is None
+    assert pos.qty == int(125_000 / 102.1)  # ₹2,500 of risk on a 2% stop is the whole pot
+
+
+def test_order_fade_trades_nothing_until_the_order_win_list_arrives():
+    store = MemoryStore()
+    sess = _fade_session(store)
+    assert sess.in_play.news_symbols == ()
+    sess.prime_session(DAY)
+    _fade_open(sess)
+    assert sess.selection[DAY] == set() and not sess.pending
+    event = next(e for e in store.risk_events if e["rule"] == "in_play_selection")
+    assert "order win announced overnight: 0 pass" in event["message"]
+
+
+def test_order_fade_cannot_run_without_the_screener():
+    from app.strategies import build_strategy
+
+    store = MemoryStore()
+    with pytest.raises(ValueError, match="needs the screener"):
+        PaperSession(build_strategy("order_fade"), {}, RiskConfig(), OrderManager(PaperExecutor(NO_SLIP), store), store)
+
+
+def _wait_for(news, now):
+    import time as systime
+
+    for _ in range(200):  # the fetch runs in a background thread
+        news.poll(now)
+        if news._job is None:
+            return
+        systime.sleep(0.01)
+    raise AssertionError("the background fetch never finished")
+
+
+def test_order_win_list_is_fetched_before_the_open_and_again_just_after_it():
+    from app.trading.news import OrderWinNews
+
+    store = MemoryStore()
+    sess = _fade_session(store)
+    lists = iter([{"X": at(8, 30)}, {"X": at(8, 30), "Y": at(9, 14)}])
+    news = OrderWinNews(sess, store, DAY, fetch=lambda day: next(lists))
+    news.load(at(9, 0))
+    assert sess.in_play.news_symbols == ("X",) and news.due == at(9, 15, 15)  # not complete before the open
+    news.poll(at(9, 15, 10))
+    assert news._job is None  # too early to ask again
+    news.poll(at(9, 15, 16))
+    _wait_for(news, at(9, 15, 17))
+    assert sess.in_play.news_symbols == ("X", "Y") and news.due is None
+    event = next(e for e in store.risk_events if e["rule"] == "order_wins")
+    assert "2 stock(s), in the pool: X, Y" in event["message"]
+
+
+def test_order_win_fetch_failures_retry_until_the_screener_picks():
+    from app.trading.news import OrderWinNews
+
+    def down(day):
+        raise RuntimeError("NSE is down")
+
+    store = MemoryStore()
+    sess = _fade_session(store)
+    news = OrderWinNews(sess, store, DAY, fetch=down)
+    news.load(at(9, 0))
+    assert sess.in_play.news_symbols == () and not news.loaded
+    news.poll(at(9, 15, 16))
+    _wait_for(news, at(9, 15, 17))
+    assert news.due == at(9, 15, 37) and not store.risk_events  # tries again in 20 seconds
+    news.poll(at(9, 20))
+    _wait_for(news, at(9, 20, 1))
+    assert news.due is None and sess.in_play.news_symbols == ()
+    event = next(e for e in store.risk_events if e["rule"] == "order_wins_unavailable")
+    assert event["severity"] == "warning" and "no order_fade trade today" in event["message"]
+
+
+def _yielding_session(store, delay=10):
+    """A trader that gives way to order_fade on shared capital (drift_short from 2026-12-09)."""
+    sigs = {("X", at(9, 15)): Signal("short", 102.0, None, limit_price=100.0)}
+    risk = RiskConfig(capital=20_000, risk_per_trade=50, max_daily_loss=200, allow_shorts=True)
+    return PaperSession(Scripted(at=sigs), {"X": Instrument("X", 1, short_eligible=True)}, risk,
+                        OrderManager(PaperExecutor(NO_SLIP), store), store, "5m", NO_SLIP, allow_shorts=True,
+                        share_capital_with=("order_fade",), entry_delay_seconds=delay)
+
+
+def test_delayed_entry_gives_way_when_the_other_trader_has_entered_meanwhile():
+    store = MemoryStore()
+    sess = _yielding_session(store)
+    feed_bar(sess, "X", at(9, 15), 100.5, 100.6, 99.9, 100.0)
+    assert list(sess.pending) == ["X"]  # order_fade has nothing on record yet at 09:20
+    sess.on_tick("X", 100.2, at(9, 20, 4))
+    assert not sess.open and list(sess.pending) == ["X"]  # held for 10 seconds
+    store.other_traders_in = {"order_fade"}  # its entry went on record at 09:20:05
+    sess.on_tick("X", 100.2, at(9, 20, 11))
+    assert not sess.open and not sess.pending
+    assert [s["reason"] for s in store.signals.values()] == ["capital_in_use"]
+
+
+def test_delayed_entry_fills_after_the_delay_when_the_capital_is_still_free():
+    store = MemoryStore()
+    sess = _yielding_session(store)
+    feed_bar(sess, "X", at(9, 15), 100.5, 100.6, 99.9, 100.0)
+    sess.on_tick("X", 100.2, at(9, 20, 4))
+    assert not sess.open
+    sess.on_tick("X", 100.1, at(9, 20, 10))
+    assert sess.open["X"].entry_price == 100.1  # the limit (100) or better, at the first tick after the delay

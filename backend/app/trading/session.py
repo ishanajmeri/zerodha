@@ -89,9 +89,23 @@ class PendingEntry:
     reason: dict = field(default_factory=dict)
     limit: float | None = None
     capital_pools: int = 1  # idle lenders whose capital this entry is sized on (pool_idle_capital)
+    not_before: datetime | None = None  # no fill before this (entry_delay_seconds)
+    # Set when the signal bar was flat at the session extreme this entry trades into (short at the low, long at
+    # the high): the stock is pinned on its price band and a market order would not fill. Holds the worst price
+    # seen since; the entry fills on the first tick back off it.
+    locked_extreme: float | None = None
 
     def limit_reached(self, price: float) -> bool:
         return self.limit is None or (price <= self.limit if self.side == "long" else price >= self.limit)
+
+    def price_locked(self, price: float) -> bool:
+        """True while `price` is still at or beyond the locked extreme (and moves the extreme with it)."""
+        if self.locked_extreme is None:
+            return False
+        if price > self.locked_extreme if self.side == "short" else price < self.locked_extreme:
+            return False
+        self.locked_extreme = price
+        return True
 
 
 class PaperSession:
@@ -110,6 +124,7 @@ class PaperSession:
         share_capital_with: tuple[str, ...] = (),
         pool_idle_capital: bool = False,
         account: Account | None = None,
+        entry_delay_seconds: float = 0,
     ):
         self.strategy = strategy
         self.instruments = instruments
@@ -120,6 +135,11 @@ class PaperSession:
         self.minutes = int(timeframe.rstrip("m"))
         self.costs = costs or CostModel()
         self.allow_shorts = allow_shorts
+        if strategy.needs_order_wins:
+            if in_play is None:
+                raise ValueError(f"{strategy.key} needs the screener on (TRADING_IN_PLAY_TOP > 0)")
+            if in_play.news_symbols is None:
+                in_play = replace(in_play, news_symbols=())  # nothing may be picked until the day's list arrives
         self.in_play = in_play
         # Strategy keys of the traders whose capital this one borrows: it takes no new entry on a day when every
         # one of them has already opened a position. "a|b" is one lender whose capital either trader may use.
@@ -128,6 +148,9 @@ class PaperSession:
         # idle lenders), instead of on one lender's.
         self.pool_idle_capital = pool_idle_capital
         self.account = account  # None = fixed capital
+        # An approved entry may not fill until this long after its signal bar closed: time for a trader with first
+        # call on the shared capital, entering at the same moment, to put its own entry on record.
+        self.entry_delay = timedelta(seconds=entry_delay_seconds)
         self._equity_scale: dict[date, float] = {}
         # Set while missed bars are being back-filled after a mid-session start.
         self.hold_selection = False
@@ -174,6 +197,10 @@ class PaperSession:
         self.day_trades[today] = state["closed_trades"] + sum(1 for p in self.open.values() if p.session_date == today)
         self.day_net[today] = state["net"]
 
+    def set_news_symbols(self, symbols) -> None:
+        """The only stocks the screener may pick from now on (order_fade: overnight order wins)."""
+        self.in_play = replace(self.in_play, news_symbols=tuple(sorted(symbols)))
+
     def prime_session(self, day: date) -> None:
         """Before the open, work out each symbol's session context (drift, turnover, ...) so the first bars
         don't have to. After a mid-day restart, also replay today's completed bars through the strategy so
@@ -215,7 +242,9 @@ class PaperSession:
         if pos is not None and pos.session_date != ts.date():
             self._exit(pos, price, ts, "stale_session", "market")
             pos = None
-        if symbol in self.pending and self.pending[symbol].limit_reached(price):
+        pending = self.pending.get(symbol)
+        if pending is not None and not pending.price_locked(price) and pending.limit_reached(price) and \
+                (pending.not_before is None or ts >= pending.not_before):
             self._try_fill(self.pending.pop(symbol), price, ts)
             pos = self.open.get(symbol)
         if pos is not None and self._limit_exit(pos, price, ts):
@@ -275,10 +304,8 @@ class PaperSession:
         else:
             reject = entry_block_reason(self.risk, bar_end.time(), self.day_trades[session_date],
                                         self.day_net[session_date], len(self.open))
-            lenders = [set(k.split("|")) for k in self.share_capital_with]
-            if reject is None and lenders:
-                in_use = self.store.strategies_with_positions(session_date, [k for g in lenders for k in g])
-                idle = sum(1 for g in lenders if not in_use & g)
+            if reject is None and self.share_capital_with:
+                idle = self._idle_lenders(session_date)
                 if not idle:
                     reject = "capital_in_use"
                 elif self.pool_idle_capital:
@@ -294,7 +321,32 @@ class PaperSession:
             return
         self.pending[bar.symbol] = PendingEntry(signal_id, bar.symbol, sig.side, sig.stop, sig.target_r,
                                                 session_date, bar_end + timedelta(minutes=self.minutes), sig.reason,
-                                                sig.limit_price, pools)
+                                                sig.limit_price, pools,
+                                                bar_end + self.entry_delay if self.entry_delay else None,
+                                                self._locked_extreme(bar, sig))
+
+    def _locked_extreme(self, bar: Bar, sig) -> float | None:
+        """The bar's price when it is flat at the session extreme a market entry on `sig.side` trades into."""
+        if sig.limit_price is not None or bar.high != bar.low:
+            return None
+        rows = self.history[bar.symbol]
+        day = [r for r in rows if r["session_date"] == bar.ts.date()]
+        lo, hi = min((r["low"] for r in day), default=bar.low), max((r["high"] for r in day), default=bar.high)
+        if lo == hi:  # one price all session: yesterday's close tells an upper lock from a lower one
+            before = [r for r in rows if r["session_date"] < bar.ts.date()]
+            if not before:
+                return None
+            lo = hi = before[-1]["close"]
+            locked = bar.close < lo if sig.side == "short" else bar.close > hi
+        else:
+            locked = bar.close <= lo if sig.side == "short" else bar.close >= hi
+        return bar.close if locked else None
+
+    def _idle_lenders(self, session_date: date) -> int:
+        """How many of the lenders (share_capital_with; "a|b" is one) have their capital free today."""
+        lenders = [set(k.split("|")) for k in self.share_capital_with]
+        in_use = self.store.strategies_with_positions(session_date, [k for g in lenders for k in g])
+        return sum(1 for g in lenders if not in_use & g)
 
     def on_clock(self, now: datetime) -> None:
         if self.in_play is not None:
@@ -302,8 +354,9 @@ class PaperSession:
         for sym, p in list(self.pending.items()):
             if now >= p.expires_at or now.date() != p.session_date:
                 del self.pending[sym]
-                self.store.set_signal_status(p.signal_id, "expired",
-                                             "limit_not_filled" if p.limit is not None else "no_tick_before_expiry")
+                reason = "limit_not_filled" if p.limit is not None else \
+                    "price_locked" if p.locked_extreme is not None else "no_tick_before_expiry"
+                self.store.set_signal_status(p.signal_id, "expired", reason)
         if self.open and self.risk.exit_warning_at <= now.time() < self.risk.force_exit_by:
             self._warn_open_positions(now)
         if now.time() >= self.risk.force_exit_by:
@@ -431,6 +484,9 @@ class PaperSession:
                                     self.day_net[p.session_date], len(self.open))
         if reject is None and not self.data_ok:
             reject = "stale_market_data"
+        # Checked again at the fill: a lender may have entered since the signal was approved.
+        if reject is None and self.share_capital_with and self._idle_lenders(p.session_date) < p.capital_pools:
+            reject = "capital_in_use"
         long = p.side == "long"
         # A limit entry fills at the limit, or at the tick if that is already better (opened through it).
         limit_fill = None if p.limit is None else (min(p.limit, price) if long else max(p.limit, price))

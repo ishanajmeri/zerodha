@@ -105,6 +105,29 @@ def test_short_trade_pnl_sign():
     assert t.exit_reason == "target" and t.qty == 50 and t.gross_pnl == pytest.approx(100)  # ₹2 move x 50
 
 
+def test_short_entry_at_a_lower_band_lock_fills_once_the_price_trades_both_ways():
+    # Bar 2 is pinned at 95 (lower band). Bar 3 drops to 90 and bounces to close at 91: the short fills there,
+    # not at the locked 95, and bar 3's own range cannot stop it out.
+    rows = flat(2) + [(95, 95, 95, 95), (95, 95, 90, 91)] + flat(6, 91)
+    sig = Signal("short", stop=94.0, target_r=2.0)
+    res = run_backtest(make_bars("X", rows), Scripted(signals={("X", 2): sig}), RISK, NO_SLIP)
+    (t,) = res.trades
+    assert t.entry_price == 91 and t.entry_time.time() == time(9, 30) and t.exit_reason != "stop"
+    assert res.skipped["entry_delayed_price_lock"] == 1
+
+
+def test_short_entry_is_dropped_when_the_price_goes_from_one_lock_to_the_next():
+    rows = flat(2) + [(95, 95, 95, 95), (95, 95, 90, 90), (90, 90, 90, 90), (90, 91, 89, 90.5)] + flat(6, 90.5)
+    res = run_backtest(make_bars("X", rows), Scripted(signals={("X", 2): Signal("short", 97.0, 2.0)}), RISK, NO_SLIP)
+    assert not res.trades and res.skipped["entry_price_locked"] == 1
+
+
+def test_long_entry_is_not_delayed_by_a_lower_band_lock():
+    rows = flat(2) + [(95, 95, 95, 95), (95, 95.5, 94.8, 95.2)] + flat(6, 95.2)
+    res = run_backtest(make_bars("X", rows), Scripted(signals={("X", 2): Signal("long", 94.0, 2.0)}), RISK, NO_SLIP)
+    assert res.trades[0].entry_price == 95 and "entry_delayed_price_lock" not in res.skipped
+
+
 def test_shorts_blocked_unless_allowed():
     rows = flat(10)
     risk = RiskConfig(allow_shorts=False)
@@ -591,3 +614,72 @@ def test_intraday_leader_screen():
     flt = InPlayFilter(top_n=1, min_rvol=2.5, rank_by="rvol", min_day_return_pct=0.5, max_day_return_pct=6,
                        min_range_pos=0.7, min_close_vwap_pct=0)
     assert candidates(rows, flt).notna().tolist() == [True, False, False, False]
+
+
+def test_order_fade_shorts_a_gap_up_on_the_first_bar_only():
+    from types import SimpleNamespace
+
+    s = build_strategy("order_fade")
+    bar = lambda i, gap: SimpleNamespace(bar_index=i, close=204.0, gap_pct=gap)  # noqa: E731
+    sig = s.on_bar(bar(0, 2.5), {})
+    assert sig.side == "short" and sig.stop == pytest.approx(204.0 * 1.02) and sig.target_r is None
+    assert sig.score == 2.5 and sig.limit_price is None
+    assert s.on_bar(bar(1, 2.5), {}) is None  # only on the 09:15 bar
+    assert s.on_bar(bar(0, 0.99), {}) is None and s.on_bar(bar(0, -3.0), {}) is None
+    assert s.on_bar(bar(0, float("nan")), {}) is None  # no previous close
+    assert s.needs_order_wins and not build_strategy("drift_short").needs_order_wins
+
+
+def test_screener_news_list_limits_the_pick_to_listed_stocks():
+    from app.research.universe import InPlayFilter, candidates
+
+    rows = pd.DataFrame({"symbol": ["A", "B", "C"], "session_date": date(2026, 10, 5), "gap_pct": [3.0, 2.0, 1.5],
+                         "close": 100.0, "day_open": 100.0, "rvol": 1.0})
+    flt = InPlayFilter(top_n=1, min_rvol=0, rank_by="gap", min_signed_gap_pct=1.0)
+    assert candidates(rows, flt).idxmax() == 0  # no list: the biggest gap
+    listed = candidates(rows, InPlayFilter(top_n=1, min_rvol=0, rank_by="gap", min_signed_gap_pct=1.0,
+                                           news_symbols=("B", "C")))
+    assert pd.isna(listed[0]) and listed.idxmax() == 1
+    none = candidates(rows, InPlayFilter(top_n=1, min_rvol=0, rank_by="gap", news_symbols=()))
+    assert none.isna().all()  # an empty list means no stock, not "no check"
+
+
+def test_overnight_order_wins_are_read_from_nse_announcements():
+    from datetime import timedelta
+
+    from app.market.news import order_wins, overnight_window, parse_time
+
+    day = date(2026, 12, 8)
+    since, until = overnight_window(day)
+    assert (since.date(), since.time(), until.time()) == (date(2026, 12, 7), time(15, 30), time(9, 15))
+    assert overnight_window(date(2026, 12, 7))[0].date() == date(2026, 12, 4)  # Monday: from Friday's close
+    stamp = lambda t: t.strftime("%d-%b-%Y %H:%M:%S")  # noqa: E731
+    row = lambda sym, desc, t, text="": {"symbol": sym, "desc": desc, "exchdisstime": stamp(t),  # noqa: E731
+                                         "an_dt": stamp(t), "attchmntText": text}
+    order, evening = "Bagging/Receiving of orders/contracts", since + timedelta(hours=3)
+    rows = [
+        row("AAA", order, evening), row("AAA", order, evening + timedelta(hours=1)),
+        row("BBB", "Awarding of order(s)/contract(s)", until - timedelta(seconds=1)),
+        row("CCC", order, since - timedelta(seconds=1)),  # during yesterday's session
+        row("DDD", order, until),  # after today's open
+        row("EEE", order, evening), row("EEE", "Financial Result Updates", evening),  # results too: left out
+        row("FFF", order, evening), row("FFF", "Outcome of Board Meeting", evening, "Approved the financial results"),
+        row("GGG", "Action(s) taken or orders passed", evening),  # a regulator's order, not an order win
+        row("HHH", order, evening), row("HHH", "Outcome of Board Meeting", evening, "Fund raising approved"),
+        {"symbol": "III", "desc": order, "exchdisstime": None, "an_dt": "not a date"},
+    ]
+    assert order_wins(rows, since, until) == {"AAA": evening, "BBB": until - timedelta(seconds=1), "HHH": evening}
+    assert parse_time("08-Dec-2026 23:34:05").isoformat() == "2026-12-08T23:34:05+05:30"
+
+
+def test_noise_breakout_can_skip_a_stock_that_was_very_volatile_yesterday():
+    from types import SimpleNamespace
+
+    bar = lambda **kw: SimpleNamespace(**{**dict(bar_index=5, close=103.0, day_open=100.2, prev_close=100.0,  # noqa: E731
+                                                 noise_sigma=0.005, vwap=101.0, gap_pct=0.2, prev_high=105.0,
+                                                 prev_low=100.0), **kw})
+    assert build_strategy("noise_breakout").on_bar(bar(prev_high=130.0), {}) is not None  # off by default
+    s = build_strategy("noise_breakout", skip_prev_range_pct=10)
+    assert s.on_bar(bar(), {}).side == "long"  # yesterday's range was 5%
+    assert s.on_bar(bar(prev_high=110.0), {}) is None  # 10%
+    assert s.on_bar(bar(prev_high=None), {}) is not None  # no previous session: no skip

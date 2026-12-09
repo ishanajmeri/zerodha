@@ -5,6 +5,7 @@ import { useRun } from "@/components/Header";
 import { Empty, ErrorNote, Meter, Status, Tile, type StatusTone } from "@/components/ui";
 import { BACKEND_PUBLIC_URL, fmt, tone, usePoll } from "@/lib/api";
 import type { Overview, RiskEvent, RunStatus, SignalRow, Trade, TraderProcess } from "@/lib/types";
+import { OrderWinsCard } from "./OrderWins";
 import { TradesTable } from "./Trades";
 
 const PROCESS: Record<string, { tone: StatusTone; label: string }> = {
@@ -178,6 +179,8 @@ export function OverviewView() {
           ) : <Empty>The trader hasn&apos;t started yet. Start it with <code>docker compose up -d trader</code>.</Empty>}
         </div>
       </div>
+
+      <OrderWinsCard run={run} day={live ? undefined : o.session_date} />
 
       <div className="card section">
         <h2>{live ? "Today's trades" : "Trades this session"}</h2>

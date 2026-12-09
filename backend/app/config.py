@@ -56,6 +56,10 @@ class Settings(BaseSettings):
     # Each lender is taken to own STARTING_CAPITAL_INR, so with two idle lenders the capital and the risk per
     # trade both double. No leverage: it only uses capital that would sit unused that day.
     trading_pool_idle_capital: bool = False
+    # Hold an approved entry this many seconds after its signal bar closes before it may fill. For a trader that
+    # gives way to another one entering at the same time (drift_short to order_fade at 09:20): the other trader's
+    # entry is on record by then, and the capital check at the fill sees it.
+    trading_entry_delay_seconds: float = Field(default=0, ge=0, le=120)
     # Compounding: size each day's entries on what the whole account is worth at the start of that day, instead of
     # on a fixed STARTING_CAPITAL_INR. Equity = TRADING_ACCOUNT_CAPITAL_INR + net P&L of every closed live trade by
     # TRADING_ACCOUNT_STRATEGIES from TRADING_COMPOUND_SINCE up to yesterday. Capital and risk per trade (this
