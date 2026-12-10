@@ -204,7 +204,11 @@ export type LivePositions = {
   realized_today_total: number;
 };
 
-export type OrderWin = { symbol: string; announced_at: string | null; in_pool: boolean | null; picked: boolean };
+export type SymbolCheck = { gap_pct: number | null; rvol: number | null; close: number | null; failed: string[] };
+
+export type OrderWin = {
+  symbol: string; announced_at: string | null; in_pool: boolean | null; picked: boolean; checks: SymbolCheck | null;
+};
 
 export type OrderWins = {
   session_date: string;

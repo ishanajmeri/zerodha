@@ -683,3 +683,16 @@ def test_noise_breakout_can_skip_a_stock_that_was_very_volatile_yesterday():
     assert s.on_bar(bar(), {}).side == "long"  # yesterday's range was 5%
     assert s.on_bar(bar(prev_high=110.0), {}) is None  # 10%
     assert s.on_bar(bar(prev_high=None), {}) is not None  # no previous session: no skip
+
+
+def test_symbol_checks_lists_failed_filters_per_stock():
+    from app.research.universe import InPlayFilter, symbol_checks
+
+    rows = pd.DataFrame({"symbol": ["AAA", "BBB", "CCC"], "gap_pct": [0.6, 2.0, 3.0], "rvol": [3.0, 1.2, 4.0],
+                         "close": [100.0, 50.0, 20.0], "day_open": [100.0, 50.0, 20.0]})
+    flt = InPlayFilter(min_rvol=2.5, min_signed_gap_pct=1.0, news_symbols=("AAA", "BBB", "ZZZ"))
+    out = symbol_checks(rows, flt, flt.news_symbols)
+    assert set(out) == {"AAA", "BBB"}  # ZZZ has no row (not in the pool)
+    assert out["AAA"]["failed"] == ["gap ≥ 1%"]
+    assert out["BBB"]["failed"] == ["rvol ≥ 2.5"]
+    assert out["AAA"]["gap_pct"] == 0.6 and out["BBB"]["rvol"] == 1.2

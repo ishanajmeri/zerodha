@@ -3,7 +3,7 @@
 import { Empty, Status, type StatusTone } from "@/components/ui";
 import { fmt, tone, usePoll } from "@/lib/api";
 import { exitLabel, reasonLabel } from "@/lib/labels";
-import type { OrderWins } from "@/lib/types";
+import type { OrderWin, OrderWins } from "@/lib/types";
 import { tradingViewUrl } from "./Positions";
 
 const STATUS: Record<OrderWins["status"], { tone: StatusTone; label: string }> = {
@@ -12,6 +12,14 @@ const STATUS: Record<OrderWins["status"], { tone: StatusTone; label: string }> =
   unavailable: { tone: "warning", label: "NSE could not be read" },
   not_running: { tone: "idle", label: "order_fade not running this session" },
 };
+
+/** Why an order-win stock was not picked, from the checks the trader stored at 09:20. */
+function screenerNote(a: OrderWin): string {
+  if (a.in_pool === false) return "not in today's pool";
+  if (!a.checks) return "—";
+  if (a.checks.failed.length) return `failed: ${a.checks.failed.join(", ")}`;
+  return "passed, a bigger gap was picked";
+}
 
 /** What the order_fade trader saw today: the overnight order wins from NSE, the screener's pick and its trade. */
 export function OrderWinsCard({ run, day }: { run: string; day?: string }) {
@@ -55,7 +63,8 @@ export function OrderWinsCard({ run, day }: { run: string; day?: string }) {
 
       {data.announced.length ? (
         <div className="table-wrap"><table>
-          <thead><tr><th>Symbol</th><th>Announced</th><th>In pool</th><th>Screener</th></tr></thead>
+          <thead><tr><th>Symbol</th><th>Announced</th><th>In pool</th><th className="num">Gap</th>
+            <th className="num">Volume vs usual</th><th>Screener</th></tr></thead>
           <tbody>{data.announced.map((a) => (
             <tr key={a.symbol}>
               <td style={{ whiteSpace: "nowrap" }}>{a.symbol}
@@ -63,7 +72,10 @@ export function OrderWinsCard({ run, day }: { run: string; day?: string }) {
                   title={`Open ${a.symbol} chart on TradingView`}>Chart ↗</a></td>
               <td>{a.announced_at ? fmt.dateTime(a.announced_at) : "—"}</td>
               <td className={a.in_pool === false ? "muted" : ""}>{a.in_pool == null ? "—" : a.in_pool ? "Yes" : "No"}</td>
-              <td>{a.picked ? <span className="pill">picked</span> : <span className="muted">—</span>}</td>
+              <td className={`num ${tone(a.checks?.gap_pct)}`}>{a.checks?.gap_pct != null ? `${a.checks.gap_pct > 0 ? "+" : ""}${a.checks.gap_pct.toFixed(2)}%` : "—"}</td>
+              <td className="num">{a.checks?.rvol != null ? `${a.checks.rvol.toFixed(2)}×` : "—"}</td>
+              <td style={{ whiteSpace: "normal" }}>{a.picked ? <span className="pill">picked</span>
+                : <span className="muted">{screenerNote(a)}</span>}</td>
             </tr>
           ))}</tbody>
         </table></div>

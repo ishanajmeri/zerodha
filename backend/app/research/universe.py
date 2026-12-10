@@ -179,6 +179,22 @@ def candidates(rows: pd.DataFrame, flt: InPlayFilter) -> pd.Series:
     return score
 
 
+def symbol_checks(rows: pd.DataFrame, flt: InPlayFilter, symbols) -> dict[str, dict]:
+    """For each of `symbols` with a row: its gap, rvol and close, and the labels of the per-stock filters it failed
+    (empty = passed them all). For the dashboard, e.g. why none of order_fade's order-win stocks was picked."""
+    sub = rows[rows["symbol"].isin(list(symbols))]
+    if sub.empty:
+        return {}
+    checks = stock_checks(sub, flt)
+
+    def num(v):
+        return None if pd.isna(v) else round(float(v), 2)
+
+    return {r.symbol: {"gap_pct": num(r.gap_pct), "rvol": num(r.rvol), "close": num(r.close),
+                       "failed": [label for label, passed in checks.items() if not bool(passed.loc[i])]}
+            for i, r in zip(sub.index, sub.itertuples())}
+
+
 def no_pick_reason(rows: pd.DataFrame, flt: InPlayFilter) -> str:
     """Why `candidates` picked nothing from one session's selection-bar rows, in words."""
     stocks = rows[rows["symbol"] != flt.market_symbol] if flt.market_symbol else rows

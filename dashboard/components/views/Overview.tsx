@@ -6,6 +6,7 @@ import { Empty, ErrorNote, Meter, Status, Tile, type StatusTone } from "@/compon
 import { BACKEND_PUBLIC_URL, fmt, tone, usePoll } from "@/lib/api";
 import type { Overview, RiskEvent, RunStatus, SignalRow, Trade, TraderProcess } from "@/lib/types";
 import { OrderWinsCard } from "./OrderWins";
+import { ScreenerToday } from "./ScreenerToday";
 import { TradesTable } from "./Trades";
 
 const PROCESS: Record<string, { tone: StatusTone; label: string }> = {
@@ -179,6 +180,8 @@ export function OverviewView() {
           ) : <Empty>The trader hasn&apos;t started yet. Start it with <code>docker compose up -d trader</code>.</Empty>}
         </div>
       </div>
+
+      <ScreenerToday run={run} day={o.session_date} live={live} />
 
       <OrderWinsCard run={run} day={live ? undefined : o.session_date} />
 

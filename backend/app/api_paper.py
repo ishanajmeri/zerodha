@@ -473,15 +473,17 @@ def signals(run: str = "live", day: date | None = Query(None, alias="date"), lim
 
 
 @router.get("/paper/risk-events")
-def risk_events(run: str = "live", day: date | None = Query(None, alias="date"), limit: int = Query(100, le=1000)):
+def risk_events(run: str = "live", day: date | None = Query(None, alias="date"), limit: int = Query(100, le=1000),
+                rule: str | None = None):
     where, params = _run_filter(run, "e")
     with connect() as conn:
         return conn.execute(
             f"SELECT e.id, e.created_at, e.session_date, e.severity, e.rule_key, e.message, e.context, "
             f"r.strategy_key FROM risk_events e LEFT JOIN paper_runs r ON r.id = e.run_id "
             f"WHERE {where} AND (%(day)s::date IS NULL OR e.session_date = %(day)s) "
+            f"AND (%(rule)s::text IS NULL OR e.rule_key = %(rule)s) "
             f"ORDER BY e.created_at DESC LIMIT %(limit)s",
-            {**params, "day": day, "limit": limit},
+            {**params, "day": day, "limit": limit, "rule": rule},
         ).fetchall()
 
 
@@ -534,15 +536,18 @@ def order_wins(run: str = "live", day: date | None = Query(None, alias="date")):
     failed = next((e for e in reversed(events) if e["rule_key"] == "order_wins_unavailable"), None)
     selection = next((e for e in reversed(events) if e["rule_key"] == "in_play_selection"), None)
     picked = set((selection or {}).get("context", {}).get("symbols") or [])
+    checked = (selection or {}).get("context", {}).get("symbol_checks") or {}
     announced: list[dict] = []
     if wins is not None:
         ctx = wins["context"] or {}
         in_pool = set(ctx.get("in_pool") or [])
-        announced = [{"symbol": sym, "announced_at": at, "in_pool": sym in in_pool, "picked": sym in picked}
+        announced = [{"symbol": sym, "announced_at": at, "in_pool": sym in in_pool, "picked": sym in picked,
+                      "checks": checked.get(sym)}
                      for sym, at in sorted((ctx.get("announced_at") or {}).items(), key=lambda kv: kv[1])]
     elif failed is not None:
         before_open = (failed["context"] or {}).get("symbols") or []
-        announced = [{"symbol": sym, "announced_at": None, "in_pool": None, "picked": sym in picked}
+        announced = [{"symbol": sym, "announced_at": None, "in_pool": None, "picked": sym in picked,
+                      "checks": checked.get(sym)}
                      for sym in sorted(before_open)]
     status = "complete" if wins else "unavailable" if failed else "waiting" if ran else "not_running"
     if signal is not None:

@@ -24,7 +24,7 @@ import pandas as pd
 from app.market.calendar import IST, SESSION_OPEN
 from app.research.costs import CostModel
 from app.research.indicators import add_features, next_session_context, session_features
-from app.research.universe import InPlayFilter, candidates, market_gap, no_pick_reason
+from app.research.universe import InPlayFilter, candidates, market_gap, no_pick_reason, symbol_checks
 from app.strategies.base import EXIT, PositionView, Strategy
 from app.trading.candles import Bar
 from app.trading.execution import OrderManager, OrderRequest
@@ -439,17 +439,25 @@ class PaperSession:
             rows.append(today[today["bar_index"] == self.in_play.select_bar - 1])
         picked: list[str] = []
         why, gap = "no stock had a bar at the selection time", None
+        watched: dict[str, dict] = {}
         if rows:
             cand = pd.concat(rows, ignore_index=True)
             cand["score"] = candidates(cand, self.in_play)
             picked = list(cand.dropna(subset=["score"]).nlargest(self.in_play.top_n, "score")["symbol"])
             why = None if picked else no_pick_reason(cand, self.in_play)
             gap = market_gap(cand, self.in_play).iloc[0]
+            if self.in_play.news_symbols:
+                watched = symbol_checks(cand, self.in_play, self.in_play.news_symbols)
         self.selection[day] = set(picked)
+        if picked:
+            log.info("%s in play today: %s", self.strategy.key, ", ".join(picked))
+        else:
+            log.info("%s no pick today: %s", self.strategy.key, why)
         self.store.risk_event(day, "info", "in_play_selection",
                               f"Stocks in play today: {', '.join(picked) or f'none qualified ({why})'}",
                               {"symbols": picked, "reason": why,
                                "market_gap_pct": None if pd.isna(gap) else round(float(gap), 2),
+                               "symbol_checks": watched,
                                "filter": self.in_play.describe()}, now)
         waiting, self.awaiting_selection = self.awaiting_selection, []
         for bar, sig in waiting:
