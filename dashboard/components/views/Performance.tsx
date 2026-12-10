@@ -33,7 +33,7 @@ export function PerformanceView() {
               <div className={`value ${tone(s.net_pnl)}`}>{fmt.signedInr(s.net_pnl)}</div>
             </div>
             <div className="muted" style={{ marginBottom: 6 }}>
-              {s.return_pct > 0 ? "+" : ""}{s.return_pct}% on {fmt.inr0(data.capital)} · gross {fmt.signedInr(s.gross_pnl)} · charges {fmt.inr(s.fees)}
+              {s.return_pct > 0 ? "+" : ""}{s.return_pct}% on {fmt.inr0(data.capital)}{data.since ? ` (equity on ${data.since})` : ""} · gross {fmt.signedInr(s.gross_pnl)} · charges {fmt.inr(s.fees)}
             </div>
           </div>
           <div className="grid tiles section">

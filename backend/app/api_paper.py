@@ -65,6 +65,33 @@ def _account_limits(per_strategy: list[dict]) -> dict:
             "risk_per_trade": max(s["risk_per_trade"] or 0 for s in per_strategy)}
 
 
+def _account_net(conn, since: date, before: date | None = None) -> float:
+    """Net P&L of the account's closed live trades with since <= session_date (< before)."""
+    row = conn.execute(
+        """
+        SELECT COALESCE(sum(t.net_pnl), 0) AS net FROM trades t JOIN paper_runs r ON r.id = t.run_id
+        WHERE r.kind = 'live_data' AND r.strategy_key = ANY(%s) AND t.session_date >= %s
+          AND (%s::date IS NULL OR t.session_date < %s)
+        """,
+        (settings.trading_account_strategies_list, since, before, before),
+    ).fetchone()
+    return float(row["net"])
+
+
+def _account(conn, today: date) -> dict | None:
+    """The compounding account (TRADING_COMPOUND_SINCE): its starting equity, P&L since then and today's sizing."""
+    since = settings.trading_compound_since
+    if not since:
+        return None
+    start = settings.trading_account_capital_inr
+    sized_for = settings.trading_account_sized_for_inr or start
+    net = _account_net(conn, since)
+    before_today = _account_net(conn, since, today)
+    return {"since": since, "start_capital": start, "sized_for": sized_for, "net": round(net, 2),
+            "equity": round(start + net, 2), "equity_today_open": round(start + before_today, 2),
+            "scale_today": round(max(start + before_today, 0) / sized_for, 4)}
+
+
 def _run_status(run: dict, now: datetime) -> dict:
     heartbeat = run.get("heartbeat") or {}
     beat_at = run.get("last_heartbeat_at")
@@ -140,6 +167,7 @@ def overview(run: str = "live"):
             "SELECT DISTINCT ON (strategy_key) * FROM paper_runs WHERE kind = 'live_data' "
             "AND started_at > now() - interval '7 days' ORDER BY strategy_key, started_at DESC").fetchall()
         per_strategy = _strategy_limits(conn)
+        account = _account(conn, now.date()) if run == "live" else None
         kite = conn.execute(
             "SELECT user_id, expires_at FROM broker_sessions WHERE broker = 'kite' AND invalidated_at IS NULL "
             "AND expires_at > now() ORDER BY created_at DESC LIMIT 1"
@@ -176,6 +204,7 @@ def overview(run: str = "live"):
             "unrealized": round(sum(p["unrealized"] or 0 for p in positions), 2),
         },
         "limits": _account_limits(per_strategy),
+        "account": account,
         "strategy_limits": per_strategy,
         "open_positions": positions,
         "trader_process": process and {
@@ -377,6 +406,9 @@ def trades(run: str = "live", start: date | None = Query(None, alias="from"), en
 def performance(run: str = "live", start: date | None = Query(None, alias="from"),
                 end: date | None = Query(None, alias="to")):
     where, params = _run_filter(run)
+    since = settings.trading_compound_since if run == "live" else None
+    if since and (start is None or start < since):
+        start = since  # the live account starts on TRADING_COMPOUND_SINCE with TRADING_ACCOUNT_CAPITAL_INR
     with connect() as conn:
         rows = conn.execute(
             f"""
@@ -388,7 +420,10 @@ def performance(run: str = "live", start: date | None = Query(None, alias="from"
             """,
             {**params, "start": start, "end": end},
         ).fetchall()
-        capital = _account_limits(_strategy_limits(conn))["capital"]
+        if since:  # equity at the start of the window: the account's capital plus its P&L before it
+            capital = settings.trading_account_capital_inr + (_account_net(conn, since, start) if start > since else 0)
+        else:
+            capital = _account_limits(_strategy_limits(conn))["capital"]
     net = [float(r["net_pnl"]) for r in rows]
     wins = [x for x in net if x > 0]
     losses = [x for x in net if x <= 0]
@@ -416,7 +451,8 @@ def performance(run: str = "live", start: date | None = Query(None, alias="from"
     sd = math.sqrt(sum((x - mean) ** 2 for x in day_nets) / (len(day_nets) - 1)) if len(day_nets) > 1 else 0
     r_mults = [float(r["net_pnl"]) / float(r["initial_risk"]) for r in rows if r["initial_risk"]]
     return {
-        "capital": capital,
+        "capital": round(capital, 2),
+        "since": start if since else None,
         "summary": {
             "trades": len(net), "days": len(daily), "net_pnl": round(sum(net), 2),
             "gross_pnl": round(sum(float(r["gross_pnl"]) for r in rows), 2),

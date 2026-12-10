@@ -63,11 +63,14 @@ class Settings(BaseSettings):
     # Compounding: size each day's entries on what the whole account is worth at the start of that day, instead of
     # on a fixed STARTING_CAPITAL_INR. Equity = TRADING_ACCOUNT_CAPITAL_INR + net P&L of every closed live trade by
     # TRADING_ACCOUNT_STRATEGIES from TRADING_COMPOUND_SINCE up to yesterday. Capital and risk per trade (this
-    # trader's STARTING_CAPITAL_INR / RISK_PER_TRADE_INR) are both multiplied by equity / TRADING_ACCOUNT_CAPITAL_INR,
+    # trader's STARTING_CAPITAL_INR / RISK_PER_TRADE_INR) are both multiplied by equity / TRADING_ACCOUNT_SIZED_FOR_INR,
     # so losses shrink the sizes too. Unset TRADING_COMPOUND_SINCE = fixed capital. No leverage either way.
     trading_compound_since: date | None = None
-    trading_account_capital_inr: float = Field(default=0, ge=0)
+    trading_account_capital_inr: float = Field(default=0, ge=0)  # account equity on TRADING_COMPOUND_SINCE
     trading_account_strategies: str = ""  # comma-separated strategy keys whose trades are the account's P&L
+    # The account size the traders' STARTING_CAPITAL_INR / RISK_PER_TRADE_INR are written for (₹2.5L: two ₹1.25L
+    # pots). With the account starting at ₹2.25L, the first day sizes at x0.9. 0 = TRADING_ACCOUNT_CAPITAL_INR.
+    trading_account_sized_for_inr: float = Field(default=0, ge=0)
     trading_symbols: str = ""  # comma-separated NSE symbols
     # "symbols" = trade TRADING_SYMBOLS; "liquid" = the daily pool of every liquid stock on Zerodha's MIS list,
     # rebuilt before each open. The pool needs the screener on (TRADING_IN_PLAY_TOP > 0).

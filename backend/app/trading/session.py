@@ -71,10 +71,15 @@ class OpenPosition:
 @dataclass(frozen=True)
 class Account:
     """Compounding: the whole account's starting capital, the strategies whose closed trades are its P&L, and the
-    first session counted. Each day's entries are sized on capital and risk times equity / capital."""
-    capital: float
+    first session counted. Each day's entries are sized on capital and risk times equity / base."""
+    capital: float  # equity on `since`
     strategies: tuple[str, ...]
     since: date
+    sized_for: float = 0  # account size the traders' capital / risk settings are written for; 0 = capital
+
+    @property
+    def base(self) -> float:
+        return self.sized_for or self.capital
 
 
 @dataclass
@@ -538,7 +543,7 @@ class PaperSession:
         if day not in self._equity_scale:
             net = self.store.account_net(self.account.strategies, self.account.since, day)
             equity = max(self.account.capital + net, 0.0)
-            self._equity_scale[day] = equity / self.account.capital
+            self._equity_scale[day] = equity / self.account.base
             log.info("Account equity for %s: ₹%.0f (₹%.0f + ₹%.0f since %s), sizes x%.4f", day, equity,
                      self.account.capital, net, self.account.since, self._equity_scale[day])
         return self._equity_scale[day]

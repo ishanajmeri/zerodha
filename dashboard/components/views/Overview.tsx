@@ -105,7 +105,12 @@ export function OverviewView() {
         </Tile>
         <Tile label="Open positions" value={`${o.open_positions.length} / ${o.limits.max_open_positions}`}
               note={perStrategyRisk} />
-        <Tile label="Capital (simulated)" value={fmt.inr0(o.limits.capital)} note={`Mode: ${o.execution_mode}`} />
+        {o.account ? (
+          <Tile label="Account equity (paper)" value={fmt.inr0(o.account.equity)}
+                note={<>{fmt.inr0(o.account.start_capital)} on {o.account.since} · <span className={tone(o.account.net)}>{fmt.signedInr(o.account.net)}</span> since · today's sizes ×{o.account.scale_today.toFixed(2)} ({fmt.inr0(o.account.equity_today_open)})</>} />
+        ) : (
+          <Tile label="Capital (simulated)" value={fmt.inr0(o.limits.capital)} note={`Mode: ${o.execution_mode}`} />
+        )}
       </div>
 
       <div className="grid two section">

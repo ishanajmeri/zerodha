@@ -404,6 +404,21 @@ def test_compounding_multiplies_with_pooled_idle_capital():
     assert sess.open["X"].qty == 3750  # both pots (x2) on equity ₹3.75L (x1.5): ₹3.75L of a ₹100 stock
 
 
+def test_account_starting_below_the_size_its_settings_are_written_for():
+    """₹2.25L account, pots written for ₹2.5L: sizes x0.9 on day one, then follow equity / ₹2.5L."""
+    sig = {("X", at(10, 40)): Signal("long", 98.5, None)}
+    risk = RiskConfig(capital=125_000, risk_per_trade=2_500, max_daily_loss=2_500, max_open_positions=1,
+                      no_new_entries_after=time(15, 0), exit_warning_at=time(15, 10), force_exit_by=time(15, 15))
+    day = at(10, 40).date()
+    for trades, qty in (([], 1125), ([("drift_short", day - timedelta(days=1), 50_000)], 1375)):
+        sess, store = make_session(sig, risk=risk)
+        sess.account = Account(225_000, ("drift_short",), day - timedelta(days=9), sized_for=250_000)
+        store.account_trades = trades
+        feed_bar(sess, "X", at(10, 40), 100, 100.5, 99.8, 100)
+        sess.on_tick("X", 100.0, at(10, 45, 1))
+        assert sess.open["X"].qty == qty, trades
+
+
 def test_no_account_means_fixed_capital():
     sess, _ = make_session({})
     assert sess.equity_scale(at(10, 0).date()) == 1.0 and "equity_scale" not in sess.snapshot(at(10, 0))

@@ -65,6 +65,7 @@ export type Overview = {
   session_date: string;
   today: { trades: number; closed: number; wins: number; net: number; gross: number; fees: number; unrealized: number };
   limits: { capital: number; max_trades_per_day: number; max_daily_loss: number; max_open_positions: number; risk_per_trade: number };
+  account?: Account | null;
   open_positions: Position[];
   strategy_limits: StrategyLimits[];
   trader_process: null | TraderProcess;
@@ -97,8 +98,14 @@ export type Trade = {
 
 export type DailyRow = { session_date: string; trades: number; wins: number; net: number; gross: number; fees: number; equity: number };
 
+export type Account = {
+  since: string; start_capital: number; sized_for: number; net: number; equity: number;
+  equity_today_open: number; scale_today: number;
+};
+
 export type Performance = {
   capital: number;
+  since?: string | null;
   summary: {
     trades: number; days: number; net_pnl: number; gross_pnl: number; fees: number; win_rate: number | null;
     profit_factor: number | null; avg_trade: number | null; avg_r: number | null; max_drawdown: number;

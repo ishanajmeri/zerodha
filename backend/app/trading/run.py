@@ -177,7 +177,7 @@ def build_session(store: PaperStore, kind: str, day: date, replay_date: date | N
     account = None  # compounding only for live trading: a replay must not size on today's live P&L
     if kind == "live_data" and settings.trading_compound_since:
         account = Account(settings.trading_account_capital_inr, tuple(settings.trading_account_strategies_list),
-                          settings.trading_compound_since)
+                          settings.trading_compound_since, settings.trading_account_sized_for_inr)
     session = PaperSession(strategy, instruments, risk, OrderManager(build_executor(costs), store), store, tf, costs,
                            history, allow_shorts=settings.allow_short_selling, in_play=in_play,
                            share_capital_with=tuple(settings.trading_share_capital_with_list),
