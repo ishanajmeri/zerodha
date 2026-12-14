@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { DAY_P50_HEADER_TITLE, DayP50 } from "@/components/DayP50";
 import { Empty, ErrorNote } from "@/components/ui";
 import { fmt, tone, usePoll } from "@/lib/api";
 import type { LivePosition, LivePositions, ManualExit } from "@/lib/types";
@@ -198,6 +199,7 @@ export function PositionsView() {
                 <tr>
                   <th>Strategy</th><th>Symbol</th><th>Side</th><th className="num">Qty</th>
                   <th>Entry</th><th className="num">Entry ₹</th><th className="num">Stop ₹</th><th className="num">Target ₹</th>
+                  <th className="num" title={DAY_P50_HEADER_TITLE}>Day P50 ₹</th>
                   <th className="num">Last ₹</th><th className="num">Unrealized</th><th className="num">R</th>
                   <th className="num" title="Net P&L of the trades this position's trader has closed today">Realized today</th>
                   <th>Status</th><th className="num" title="Blank = exit at market">Limit ₹ / exit</th>
@@ -218,6 +220,7 @@ export function PositionsView() {
                     <td className="num">{fmt.num(p.entry)}</td>
                     <td className="num">{fmt.num(p.stop)}</td>
                     <td className="num">{fmt.num(p.target)}</td>
+                    <td className="num"><DayP50 side={p.side} entry={p.entry} range={p.day_range} /></td>
                     <td className="num" title={p.price_at ? `As of ${fmt.time(p.price_at)}` : undefined}>{fmt.num(p.last)}</td>
                     <td className={`num ${tone(p.unrealized)}`}><b>{fmt.signedInr(p.unrealized)}</b></td>
                     <td className={`num ${tone(p.r_multiple)}`}>{p.r_multiple == null ? "—" : p.r_multiple.toFixed(2)}</td>

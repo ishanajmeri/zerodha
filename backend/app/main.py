@@ -7,6 +7,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from kiteconnect import exceptions as kite_exc
 
 from app.api_paper import router as dashboard_router
+from app.api_paper import warm_day_ranges
 from app.api_scanner import router as scanner_router
 from app.config import settings
 from app.db import connect
@@ -23,6 +24,7 @@ async def lifespan(_app: FastAPI):
     applied = run_migrations()
     if applied:
         log.info("Applied migrations: %s", applied)
+    warm_day_ranges()
     yield
 
 

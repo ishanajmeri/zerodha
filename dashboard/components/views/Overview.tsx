@@ -113,6 +113,11 @@ export function OverviewView() {
         )}
       </div>
 
+      <div className="card section">
+        <h2>{live ? "Today's trades" : "Trades this session"}</h2>
+        <TradesTable trades={trades ?? []} compact />
+      </div>
+
       <div className="grid two section">
         <div className="card">
           <h2>Open positions</h2>
@@ -189,11 +194,6 @@ export function OverviewView() {
       <ScreenerToday run={run} day={o.session_date} live={live} />
 
       <OrderWinsCard run={run} day={live ? undefined : o.session_date} />
-
-      <div className="card section">
-        <h2>{live ? "Today's trades" : "Trades this session"}</h2>
-        <TradesTable trades={trades ?? []} compact />
-      </div>
 
       <div className="grid two section">
         <div className="card">

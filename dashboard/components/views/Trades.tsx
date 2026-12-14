@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { DAY_P50_HEADER_TITLE, DayP50 } from "@/components/DayP50";
 import { useRun } from "@/components/Header";
 import { Empty, ErrorNote } from "@/components/ui";
 import { fmt, tone, usePoll } from "@/lib/api";
@@ -19,7 +20,8 @@ export function TradesTable({ trades, compact = false }: { trades: Trade[]; comp
           <tr>
             {compact ? null : <th>Date</th>}
             <th>Symbol</th><th>Side</th><th className="num">Qty</th>
-            <th>Entry</th><th className="num">Entry ₹</th><th>Exit</th><th className="num">Exit ₹</th>
+            <th>Entry</th><th className="num">Entry ₹</th><th className="num" title={DAY_P50_HEADER_TITLE}>Day P50 ₹</th>
+            <th>Exit</th><th className="num">Exit ₹</th>
             <th>Reason</th><th className="num">Gross</th><th className="num">Charges</th><th className="num">Net</th>
             <th className="num">R</th>
           </tr>
@@ -33,6 +35,7 @@ export function TradesTable({ trades, compact = false }: { trades: Trade[]; comp
               <td className="num">{t.qty}</td>
               <td>{fmt.time(t.entry_time)}</td>
               <td className="num">{fmt.num(t.entry_price)}</td>
+              <td className="num"><DayP50 side={t.side} entry={t.entry_price} range={t.day_range} /></td>
               <td>{fmt.time(t.exit_time)}</td>
               <td className="num">{fmt.num(t.exit_price)}</td>
               <td>{REASONS[t.exit_reason ?? ""] ?? t.exit_reason ?? "—"}</td>

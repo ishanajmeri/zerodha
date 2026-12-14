@@ -4,9 +4,13 @@
 otherwise a specific run id (e.g. a replay).
 """
 
+import logging
 import math
+import threading
+import time
 import uuid
-from datetime import date, datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Body, HTTPException, Query
 from pydantic import BaseModel
@@ -14,8 +18,11 @@ from pydantic import BaseModel
 from app.config import settings
 from app.db import connect
 from app.market.calendar import IST, SESSION_CLOSE, SESSION_OPEN, UnknownHolidayYear, is_trading_day
+from app.research import day_range
+from app.research.data import load_bars
 
 router = APIRouter(tags=["dashboard"])
+log = logging.getLogger(__name__)
 
 
 def _run_filter(run: str, alias: str = "t") -> tuple[str, dict]:
@@ -238,6 +245,53 @@ def _last_price(beats: dict, strategy_key: str, symbol: str) -> float | None:
     return (((beats.get(strategy_key) or {}).get("heartbeat") or {}).get("last_prices") or {}).get(symbol)
 
 
+# position id -> (computed at, estimate or None). An estimate never changes once its entry's bars are in, so it is
+# kept for good; a failure (or one computed in the first seconds after the fill) is retried after a minute.
+_DAY_RANGE: dict = {}
+_DAY_RANGE_RETRY_S = 60
+
+
+_DAY_RANGE_MAX_NEW = 100  # per request: a long trade list fills in over a few refreshes
+
+
+def _day_range_cached(key) -> tuple[bool, dict | None]:
+    hit = _DAY_RANGE.get(key)
+    if hit and (hit[1] is not None or time.monotonic() - hit[0] < _DAY_RANGE_RETRY_S):
+        return True, hit[1]
+    return False, None
+
+
+def _position_day_range(p: dict) -> dict | None:
+    """The day-range estimate (app.research.day_range) for a position, as of its entry: P50 / P75 of the
+    day high for a long, of the day low for a short, and the chance of a new high (low) after the entry.
+    From the year of 5m candles before the entry day plus that day's bars that closed before the entry.
+    `p` needs id (the position id), symbol, side, entry, opened_at and session_date."""
+    cached, value = _day_range_cached(p["id"])
+    if cached:
+        return value
+    result = None
+    try:
+        entry = p["opened_at"].astimezone(IST)
+        cutoff = entry.hour * 60 + entry.minute - entry.minute % 5  # bars that closed before the entry
+        day = p["session_date"]
+        bars = day_range.frame(load_bars([p["symbol"]], "5m", day - timedelta(days=400), day))
+        hist = bars[bars["day"] < day]
+        days = sorted(hist["day"].unique())[-250:]
+        if len(days) >= 60:
+            fn = day_range.estimate if p["side"] == "long" else day_range.estimate_low
+            est = fn(hist[hist["day"].isin(days)], bars[(bars["day"] == day) & (bars["minute"] < cutoff)],
+                     float(p["entry"]), cutoff, check_days=1)
+            result = {"p50": est["range_all_days"]["P50"], "p75": est["range_all_days"]["P75"],
+                      "new_extreme_chance": est["new_high_prob"], "sessions": len(days)}
+    except Exception:
+        log.exception("day range for %s failed", p["symbol"])
+    settled = datetime.now(IST) - p["opened_at"] > timedelta(seconds=30)  # the entry's last bar is surely saved
+    _DAY_RANGE[p["id"]] = (time.monotonic() if settled else 0.0, result if settled else None)
+    if len(_DAY_RANGE) > 5000:
+        _DAY_RANGE.clear()
+    return result
+
+
 @router.get("/paper/positions")
 def open_positions():
     """Every open live-data paper position, with its last price from its trader's heartbeat; today's manual
@@ -293,6 +347,7 @@ def open_positions():
                     "exit_status": status, "last": last, "unrealized": unrealized,
                     "r_multiple": round(unrealized / risk, 2) if unrealized is not None and risk else None,
                     "price_at": (beats.get(p["strategy_key"]) or {}).get("last_heartbeat_at"),
+                    "day_range": _position_day_range(p),
                     "strategy_realized_today": round(realized.get(p["strategy_key"], 0.0), 2)})
     done = [{**e, "entry": _f(e["entry"]), "exit_limit_price": _f(e["exit_limit_price"]),
              "exit_price": _f(e["exit_price"]), "net_pnl": _f(e["net_pnl"]),
@@ -375,6 +430,41 @@ def cancel_exit(position_id: uuid.UUID):
     return {"id": row["id"], "exit_status": None}
 
 
+def _add_day_ranges(rows: list[dict]) -> list[dict]:
+    """Attach each trade's day-range estimate as of its entry (see _position_day_range), 4 at a time."""
+    todo, n_new = [], 0
+    for r in rows:
+        r["day_range"] = None
+        if r.get("position_id") is None:
+            continue
+        cached, value = _day_range_cached(r["position_id"])
+        if cached:
+            r["day_range"] = value
+        elif n_new < _DAY_RANGE_MAX_NEW:
+            todo.append(r)
+            n_new += 1
+    if todo:
+        args = [{"id": r["position_id"], "symbol": r["symbol"], "side": r["side"], "entry": r["entry_price"],
+                 "opened_at": r["entry_time"], "session_date": r["session_date"]} for r in todo]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for r, value in zip(todo, pool.map(_position_day_range, args)):
+                r["day_range"] = value
+    return rows
+
+
+def warm_day_ranges() -> None:
+    """Work out the day range for the latest live trades in the background at start-up, so the Trades page
+    doesn't wait on them after a restart."""
+    def run():
+        try:
+            for _ in range(5):  # 100 new per call
+                trades(run="live", start=None, end=None, symbol=None, limit=500)
+        except Exception:
+            log.exception("warming the day-range cache failed")
+
+    threading.Thread(target=run, daemon=True, name="day-range-warm").start()
+
+
 @router.get("/paper/trades")
 def trades(run: str = "live", start: date | None = Query(None, alias="from"), end: date | None = Query(None, alias="to"),
            symbol: str | None = None, limit: int = Query(500, le=5000)):
@@ -387,9 +477,9 @@ def trades(run: str = "live", start: date | None = Query(None, alias="from"), en
     if symbol:
         clauses.append("i.tradingsymbol = %(symbol)s")
     with connect() as conn:
-        return conn.execute(
+        rows = conn.execute(
             f"""
-            SELECT t.id, t.run_id, t.session_date, i.tradingsymbol AS symbol, t.side, t.quantity AS qty,
+            SELECT t.id, t.run_id, t.position_id, t.session_date, i.tradingsymbol AS symbol, t.side, t.quantity AS qty,
                    t.entry_time, t.entry_price, t.exit_time, t.exit_price, t.exit_reason, t.gross_pnl, t.fees,
                    t.slippage, t.net_pnl, t.initial_risk,
                    CASE WHEN t.initial_risk > 0 THEN t.net_pnl / t.initial_risk END AS r_multiple,
@@ -400,6 +490,7 @@ def trades(run: str = "live", start: date | None = Query(None, alias="from"), en
             """,
             {**params, "start": start, "end": end, "symbol": symbol and symbol.upper(), "limit": limit},
         ).fetchall()
+    return _add_day_ranges(rows)
 
 
 @router.get("/paper/performance")

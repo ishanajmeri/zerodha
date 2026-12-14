@@ -94,6 +94,7 @@ export type Trade = {
   initial_risk: string | null;
   r_multiple: string | null;
   strategy_key: string | null;
+  day_range: DayRange | null;
 };
 
 export type DailyRow = { session_date: string; trades: number; wins: number; net: number; gross: number; fees: number; equity: number };
@@ -184,7 +185,12 @@ export type LivePosition = {
   r_multiple: number | null;
   price_at: string | null;
   strategy_realized_today: number;
+  day_range: DayRange | null;
 };
+
+/** Day-range estimate as of the entry (day-high-range skill): the day high for a long, the day low for a short.
+ * null = not enough history (under 60 sessions) or not worked out yet. */
+export type DayRange = { p50: number; p75: number; new_extreme_chance: number; sessions: number };
 
 export type ManualExit = {
   id: string;
