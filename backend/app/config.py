@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     risk_per_trade_inr: float = Field(default=50, gt=0)
     max_risk_per_trade_inr: float = Field(default=100, gt=0)
     max_daily_loss_inr: float = Field(default=200, gt=0)
+    # Intraday (MIS) leverage. STARTING_CAPITAL_INR, RISK_PER_TRADE_INR and MAX_DAILY_LOSS_INR are written for 1x and
+    # all three are multiplied by this (5 = positions up to 5x the pot, 5x the rupee risk and loss limit). Each entry
+    # is also capped at that stock's own Zerodha MIS leverage from the day's stock pool (no pool row = 1x).
+    trading_leverage: float = Field(default=1.0, ge=1, le=5)
     max_trades_per_day: int = Field(default=5, ge=1, le=20)
     min_trades_target: int = Field(default=3, ge=0, le=20)
     max_open_positions: int = Field(default=2, ge=1, le=10)
@@ -54,7 +58,7 @@ class Settings(BaseSettings):
     trading_share_capital_with: str = ""
     # With TRADING_SHARE_CAPITAL_WITH: size an entry on the capital of every lender that is idle, not just one.
     # Each lender is taken to own STARTING_CAPITAL_INR, so with two idle lenders the capital and the risk per
-    # trade both double. No leverage: it only uses capital that would sit unused that day.
+    # trade both double. It only uses capital that would sit unused that day (TRADING_LEVERAGE applies on top).
     trading_pool_idle_capital: bool = False
     # Hold an approved entry this many seconds after its signal bar closes before it may fill. For a trader that
     # gives way to another one entering at the same time (drift_short to order_fade at 09:20): the other trader's
@@ -64,7 +68,7 @@ class Settings(BaseSettings):
     # on a fixed STARTING_CAPITAL_INR. Equity = TRADING_ACCOUNT_CAPITAL_INR + net P&L of every closed live trade by
     # TRADING_ACCOUNT_STRATEGIES from TRADING_COMPOUND_SINCE up to yesterday. Capital and risk per trade (this
     # trader's STARTING_CAPITAL_INR / RISK_PER_TRADE_INR) are both multiplied by equity / TRADING_ACCOUNT_SIZED_FOR_INR,
-    # so losses shrink the sizes too. Unset TRADING_COMPOUND_SINCE = fixed capital. No leverage either way.
+    # so losses shrink the sizes too. Unset TRADING_COMPOUND_SINCE = fixed capital. TRADING_LEVERAGE applies on top.
     trading_compound_since: date | None = None
     trading_account_capital_inr: float = Field(default=0, ge=0)  # account equity on TRADING_COMPOUND_SINCE
     trading_account_strategies: str = ""  # comma-separated strategy keys whose trades are the account's P&L

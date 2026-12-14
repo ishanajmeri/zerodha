@@ -79,6 +79,20 @@ def load_instruments(symbols: list[str]) -> dict[str, Instrument]:
     return found
 
 
+def mis_leverage(symbols: list[str], day: date) -> dict[str, float]:
+    """Each symbol's Zerodha MIS leverage from its latest stock-pool row on or before `day`."""
+    with connect() as conn:
+        rows = conn.execute(
+            """
+            SELECT DISTINCT ON (symbol) symbol, mis_leverage FROM stock_pool
+            WHERE symbol = ANY(%s) AND pool_date <= %s AND mis_leverage IS NOT NULL
+            ORDER BY symbol, pool_date DESC
+            """,
+            (symbols, day),
+        ).fetchall()
+    return {r["symbol"]: float(r["mis_leverage"]) for r in rows}
+
+
 def in_play_from_settings() -> InPlayFilter:
     return InPlayFilter(top_n=settings.trading_in_play_top, select_bar=settings.trading_in_play_bar,
                         min_rvol=settings.trading_in_play_min_rvol,
@@ -165,7 +179,8 @@ def build_session(store: PaperStore, kind: str, day: date, replay_date: date | N
         symbols = symbols + [settings.trading_market_symbol]  # data only; the screener never selects it
     strategy = build_strategy(settings.trading_strategy, **json.loads(settings.trading_strategy_params))
     rows = load_instruments(symbols)
-    instruments = {s: Instrument(s, r["id"], bool(r["intraday_short_eligible"])) for s, r in rows.items()}
+    lev = mis_leverage(symbols, replay_date or day)
+    instruments = {s: Instrument(s, r["id"], bool(r["intraday_short_eligible"]), lev.get(s)) for s, r in rows.items()}
     risk = RiskConfig.from_settings(allow_shorts=settings.allow_short_selling)
     costs = CostModel()
     tf = settings.trading_timeframe

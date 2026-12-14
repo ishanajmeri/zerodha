@@ -44,6 +44,7 @@ class Instrument:
     symbol: str
     instrument_id: int
     short_eligible: bool = False
+    mis_leverage: float | None = None  # Zerodha's MIS leverage for the stock (None = unknown: sized at 1x)
 
 
 @dataclass
@@ -509,7 +510,8 @@ class PaperSession:
             mult = p.capital_pools * self.equity_scale(p.session_date)
             risk = self.risk if mult == 1 else replace(
                 self.risk, capital=self.risk.capital * mult, risk_per_trade=self.risk.risk_per_trade * mult)
-            qty, risk_ps = position_size(risk, p.side, expected, p.stop, in_use)
+            qty, risk_ps = position_size(risk, p.side, expected, p.stop, in_use,
+                                         self.instruments[p.symbol].mis_leverage or 1.0)
             if not qty:
                 reject = risk_ps
         if reject:

@@ -161,6 +161,23 @@ def test_leftover_capital_under_half_a_position_is_not_traded():
                          31_000.0) == (90, 1.0)
 
 
+
+def test_leverage_capped_by_the_stocks_own_mis_leverage():
+    from app.trading.risk import position_size
+
+    # 5x: ₹1.25L pot -> up to ₹6.25L; ₹12,500 risk on a 1% stop wants 12,500 shares at ₹100 = ₹12.5L.
+    risk = RiskConfig(capital=125_000, risk_per_trade=12_500, leverage=5.0)
+    assert position_size(risk, "short", 100.0, 101.0, 0.0) == (6250, 1.0)
+    assert position_size(risk, "short", 100.0, 101.0, 0.0, max_leverage=5.0) == (6250, 1.0)
+    assert position_size(risk, "short", 100.0, 101.0, 0.0, max_leverage=2.0) == (2500, 1.0)  # stock allows 2x
+    assert position_size(risk, "short", 100.0, 101.0, 0.0, max_leverage=1.0) == (1250, 1.0)  # unknown stock: 1x
+    # The stock's leverage never raises the account's: 1x stays 1x on a 5x stock.
+    assert position_size(RiskConfig(capital=125_000, risk_per_trade=12_500), "short", 100.0, 101.0, 0.0,
+                         max_leverage=5.0) == (1250, 1.0)
+    # A wide stop needs less than the cap: the risk decides.
+    assert position_size(risk, "long", 100.0, 96.0, 0.0, max_leverage=5.0) == (3125, 4.0)
+
+
 def test_size_capped_by_capital():
     rows = flat(10, 1000.0)
     res = run_backtest(make_bars("X", rows), Scripted(signals={("X", 2): Signal("long", 999.9, 2.0)}), RISK, NO_SLIP)

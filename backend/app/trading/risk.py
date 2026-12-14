@@ -23,7 +23,7 @@ class RiskConfig:
     max_trades_per_day: int = 5
     max_open_positions: int = 2
     max_daily_loss: float = 200
-    leverage: float = 1.0  # 1.0 = no intraday margin; raise only after checking Zerodha MIS margins
+    leverage: float = 1.0  # positions up to capital x leverage (TRADING_LEVERAGE; Zerodha MIS allows up to 5)
     # Skip an entry when the capital other positions hold leaves room for less than this share of the size it
     # would get in an empty account. 0 = take any size from one share up.
     min_position_fraction: float = 0.5
@@ -36,10 +36,11 @@ class RiskConfig:
     def from_settings(cls, **overrides) -> "RiskConfig":
         base = cls(
             capital=settings.starting_capital_inr,
-            risk_per_trade=settings.risk_per_trade_inr,
+            risk_per_trade=settings.risk_per_trade_inr * settings.trading_leverage,
             max_trades_per_day=settings.max_trades_per_day,
             max_open_positions=settings.max_open_positions,
-            max_daily_loss=settings.max_daily_loss_inr,
+            max_daily_loss=settings.max_daily_loss_inr * settings.trading_leverage,
+            leverage=settings.trading_leverage,
             min_position_fraction=settings.min_position_fraction,
             no_new_entries_after=_hhmm(settings.no_new_entries_after),
             exit_warning_at=_hhmm(settings.exit_warning_at),
@@ -62,14 +63,17 @@ def entry_block_reason(
     return None
 
 
-def position_size(risk: RiskConfig, side: str, price: float, stop: float, notional_in_use: float):
-    """Return (qty, risk_per_share) or (0, reason) when no position can be taken."""
+def position_size(risk: RiskConfig, side: str, price: float, stop: float, notional_in_use: float,
+                  max_leverage: float | None = None):
+    """Return (qty, risk_per_share) or (0, reason) when no position can be taken. `max_leverage` is the stock's
+    own Zerodha MIS leverage: the position never goes past capital x the lower of it and risk.leverage."""
     risk_ps = price - stop if side == "long" else stop - price
     if risk_ps <= 0:
         return 0, "opened_through_stop"
     wanted = math.floor(risk.risk_per_trade / risk_ps)
-    full = min(wanted, math.floor(risk.capital * risk.leverage / price))  # its size in an empty account
-    qty = min(wanted, math.floor(max(risk.capital * risk.leverage - notional_in_use, 0) / price))
+    lev = risk.leverage if max_leverage is None else max(min(risk.leverage, max_leverage), 1.0)
+    full = min(wanted, math.floor(risk.capital * lev / price))  # its size in an empty account
+    qty = min(wanted, math.floor(max(risk.capital * lev - notional_in_use, 0) / price))
     if qty < 1:
         return 0, "size_below_one_share"
     if qty < full * risk.min_position_fraction:
