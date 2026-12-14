@@ -53,3 +53,23 @@ def test_bad_candles_are_rejected(raw, reason):
 def test_daily_candles_skip_session_checks():
     out, reason = validate_candle(candle(datetime(2026, 10, 9, 0, 0, tzinfo=IST)), TIMEFRAMES["1d"])
     assert reason is None
+
+
+def test_fetch_retries_on_read_timeout(monkeypatch):
+    import requests
+
+    from app.kite import historical
+
+    monkeypatch.setattr(historical.time, "sleep", lambda s: None)
+    calls = []
+
+    class FlakyKite:
+        def historical_data(self, *args):
+            calls.append(args)
+            if len(calls) == 1:
+                raise requests.exceptions.ConnectionError("api.kite.trade: Read timed out.")
+            return ["candle"]
+
+    result = historical._fetch_with_retry(FlakyKite(), historical._Throttle(0), 1, None, None, "5minute")
+    assert result == ["candle"]
+    assert len(calls) == 2

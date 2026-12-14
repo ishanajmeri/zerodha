@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
+import requests
 from kiteconnect import exceptions as kite_exc
 from psycopg.types.json import Jsonb
 
@@ -116,7 +117,9 @@ def _fetch_with_retry(kite: ReadOnlyKite, throttle: _Throttle, token: int, frm: 
             return kite.historical_data(token, frm, to, interval)
         except kite_exc.TokenException:
             raise  # session expired: needs a fresh login, retrying won't help
-        except (kite_exc.NetworkException, kite_exc.DataException, kite_exc.GeneralException) as e:
+        # Timeouts and dropped connections come out of the SDK as plain requests errors, not Kite exceptions.
+        except (kite_exc.NetworkException, kite_exc.DataException, kite_exc.GeneralException,
+                requests.exceptions.RequestException) as e:
             if attempt == 3:
                 raise
             backoff = 2**attempt
