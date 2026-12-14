@@ -108,6 +108,8 @@ class Settings(BaseSettings):
     trading_in_play_max_vwap_ext_pct: float | None = None
     # drift_short: close vs the previous close (%) at most.
     trading_in_play_max_change_pct: float | None = None
+    # drift_late: only stocks whose selection bar is red (close below its open); others give the slot to the next.
+    trading_in_play_require_red_bar: bool = False
     # momentum_long: close vs the day's open (%) within these, position in the day's range (0-1) and close vs
     # VWAP (%) at least these.
     trading_in_play_min_day_return_pct: float | None = None

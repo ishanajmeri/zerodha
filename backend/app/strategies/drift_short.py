@@ -125,10 +125,15 @@ class DriftLate(DriftShort):
     +₹1.1k (-₹1.3k), since July -₹1.0k (-₹3.3k), drawdown ₹2.6k (₹5.3k). The filter helped at 6 of 7 entry
     times from 10:05 to 10:35. The entry time itself stays at 10:15: results jump from bar to bar (10:20 -₹1.0k,
     10:30 +₹10.8k), which is noise, not an edge.
+
+    v4 (2026-12-15) changes no code here, only the screener: the 10:10 candle must be red
+    (TRADING_IN_PLAY_REQUIRE_RED_BAR), so a drifter that is bouncing into the entry gives its slot to the next one.
+    Backtest Feb 2025-14 Dec 2026, live settings: win 80.0% vs 67.6%, +₹237.0k vs +₹196.2k, drawdown ₹9.5k vs
+    ₹26.1k (numbers in docker-compose.yml).
     """
 
     key = "drift_late"
-    version = "3"
+    version = "4"
     # drift_short as it trades live (.env TRADING_STRATEGY_PARAMS), entered at 10:15 and only at or below VWAP.
     defaults = {**DriftShort.defaults, "entry_bar": 11, "stop": "structure", "target_r": 2.0,
                 "max_vwap_ext_pct": 0.0}

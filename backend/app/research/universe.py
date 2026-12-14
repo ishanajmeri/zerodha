@@ -62,6 +62,9 @@ class InPlayFilter:
     min_close_vwap_pct: float | None = None
     # Skip stocks closing more than this % above the previous close (drift_short: already rallying).
     max_change_pct: float | None = None
+    # Skip stocks whose selection bar is not red (close not below its open), so the slot goes to the next-ranked
+    # stock that is still falling into the entry (drift_late: True).
+    require_red_bar: bool = False
     # order_fade: only these stocks (the ones that announced an order win since the last close) may be picked;
     # an empty list means none. None = no such check. Set by the trader each day, not from the settings.
     news_symbols: tuple[str, ...] | None = None
@@ -110,6 +113,8 @@ def stock_checks(rows: pd.DataFrame, flt: InPlayFilter) -> dict[str, pd.Series]:
     if flt.max_change_pct is not None:
         checks[f"≤ {flt.max_change_pct:g}% above the previous close"] = \
             (rows["close"] / rows["prev_close"] - 1) * 100 <= flt.max_change_pct
+    if flt.require_red_bar:
+        checks["selection bar red (close < open)"] = rows["close"] < rows["open"]
     if flt.rank_by == "noise" and (flt.min_noise_strength is not None or flt.min_vwap_ext_pct is not None
                                    or flt.min_trend_gap_pct is not None):
         side, strength = noise_strength(rows["close"], rows["day_open"], rows["prev_close"], rows["noise_sigma"])

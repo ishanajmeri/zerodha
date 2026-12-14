@@ -518,6 +518,19 @@ def test_max_change_filter_skips_stocks_already_up_on_the_day():
     assert last not in select_in_play(frame, InPlayFilter(**{**flt.describe(), "max_change_pct": 1.1}))
 
 
+def test_require_red_bar_gives_the_slot_to_the_next_stock_with_a_red_selection_bar():
+    from app.research.universe import InPlayFilter, select_in_play
+
+    bars = pd.concat([_drifting("STEEP", -0.02), _drifting("MILD", -0.01)], ignore_index=True)
+    frame = pd.concat([add_features(g) for _, g in bars.groupby("symbol")])
+    last = frame["session_date"].max()
+    sel_bar = (frame["session_date"] == last) & (frame["bar_index"] == 0)
+    frame.loc[sel_bar & (frame["symbol"] == "MILD"), "close"] = 99.9  # red; STEEP's bar opens and closes at 100
+    flt = InPlayFilter(top_n=1, min_rvol=0, rank_by="drift", max_drift_pct=-0.10)
+    assert select_in_play(frame, flt)[last] == ["STEEP"]  # the steadier drifter ranks first...
+    assert select_in_play(frame, InPlayFilter(**{**flt.describe(), "require_red_bar": True}))[last] == ["MILD"]
+
+
 def test_no_pick_reason_names_the_market_gap_or_the_tightest_filter():
     from app.research.universe import InPlayFilter, candidates, no_pick_reason
 

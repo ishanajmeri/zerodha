@@ -155,6 +155,13 @@ services:
       # 2026: 67 trades vs 111, losers 20 vs 38, win 70% vs 66%, +₹10.9k vs +₹10.3k (2025 +₹5.5k vs +₹6.3k,
       # 2026 +₹5.4k vs +₹4.0k), drawdown ₹1.8k vs ₹2.7k. Every floor -0.95 to -1.2 gave +₹9.7-11.8k.
       TRADING_IN_PLAY_MAX_DRIFT_PCT: "-1.0"
+      # From 2026-12-15: only stocks whose 10:10 candle is red (close below its open); a stock still bouncing at
+      # 10:10 gives the slot to the next-ranked drifter. Backtest Feb 2025-14 Dec 2026, live settings: 50 trades vs
+      # 74, losers 10 vs 24, win 80.0% vs 67.6%, +₹237.0k vs +₹196.2k (2025 +₹137.8k vs +₹100.9k, 2026 +₹99.3k vs
+      # +₹95.4k), ₹52.9k lost on losers vs ₹142.0k, drawdown ₹9.5k vs ₹26.1k; 1-minute replay +₹221.8k vs +₹178.7k.
+      # Most of the extra profit is one swapped day (TARIL 2025-03-03, +₹26.5k); requiring a red body of 0.05% or
+      # more lost in 2026, so judge it on paper. To undo, delete this line.
+      TRADING_IN_PLAY_REQUIRE_RED_BAR: "true"
     stop_grace_period: 30s
     depends_on:
       db:
