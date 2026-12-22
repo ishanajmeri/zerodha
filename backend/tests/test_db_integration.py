@@ -226,6 +226,27 @@ def test_crash_recovery_only_restores_this_strategys_state():
     assert [r["side"] for r in n["positions"]] == ["long"] and n["closed_trades"] == 0 and n["net"] == 0.0
 
 
+def test_closed_lender_position_releases_shared_capital():
+    from app.trading.risk import RiskConfig
+    from app.trading.session import OpenPosition
+    from app.trading.store import PaperStore
+
+    day = date(2026, 10, 30)
+    with psycopg.connect(TEST_URL) as conn:
+        iid = conn.execute("SELECT id FROM instruments WHERE tradingsymbol = 'SYM2'").fetchone()[0]
+
+    store = PaperStore()
+    store.create_run("live_data", {"key": "capital_lender_test", "version": "1", "params": {}}, ["SYM2"], "5m",
+                     RiskConfig())
+    position = OpenPosition(None, None, "SYM2", iid, "long", 10, 100.0,
+                            datetime(2026, 10, 30, 9, 45, tzinfo=IST), 98.0, None, 20.0, 1.0, 0.0, day)
+    position.position_id = store.open_position(position)
+
+    assert store.strategies_with_positions(day, ["capital_lender_test"]) == {"capital_lender_test"}
+    store.close_position(position, 101.0, datetime(2026, 10, 30, 10, 0, tzinfo=IST), "target", 10.0, 2.0, 0.0, 8.0)
+    assert store.strategies_with_positions(day, ["capital_lender_test"]) == set()
+
+
 def test_manual_exit_request_from_the_dashboard_api():
     """The dashboard lists open live positions and flags one for exit; the store reports the flag to its trader."""
     from fastapi.testclient import TestClient

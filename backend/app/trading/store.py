@@ -258,7 +258,7 @@ class PaperStore:
         return {"positions": positions, "closed_trades": day["trades"], "net": float(day["net"])}
 
     def strategies_with_positions(self, session_date: date, strategy_keys) -> set[str]:
-        """Which of these strategies' live-data traders have opened a position on `session_date`, or have an
+        """Which of these strategies' live-data traders have an active position on `session_date`, or have an
         entry approved and waiting to fill (the capital is spoken for from the moment the signal is approved)."""
         keys = list(strategy_keys)
         with connect() as conn:
@@ -267,6 +267,7 @@ class PaperStore:
                 SELECT DISTINCT r.strategy_key
                 FROM positions p JOIN paper_runs r ON r.id = p.run_id
                 WHERE r.kind = 'live_data' AND r.strategy_key = ANY(%s) AND p.session_date = %s
+                      AND p.status IN ('open', 'closing')
                 UNION
                 SELECT DISTINCT r.strategy_key
                 FROM signals s JOIN paper_runs r ON r.id = s.run_id
