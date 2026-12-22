@@ -20,7 +20,7 @@ def _hhmm(value: str) -> time:
 class RiskConfig:
     capital: float = 20_000
     risk_per_trade: float = 50
-    max_trades_per_day: int = 5
+    max_trades_per_day: int = 1
     max_open_positions: int = 2
     max_daily_loss: float = 200
     leverage: float = 1.0  # positions up to capital x leverage (TRADING_LEVERAGE; Zerodha MIS allows up to 5)

@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     # all three are multiplied by this (5 = positions up to 5x the pot, 5x the rupee risk and loss limit). Each entry
     # is also capped at that stock's own Zerodha MIS leverage from the day's stock pool (no pool row = 1x).
     trading_leverage: float = Field(default=1.0, ge=1, le=5)
-    max_trades_per_day: int = Field(default=5, ge=1, le=20)
+    max_trades_per_day: int = Field(default=1, ge=1, le=20)
     min_trades_target: int = Field(default=3, ge=0, le=20)
     max_open_positions: int = Field(default=2, ge=1, le=10)
     # Skip an entry that other positions' capital would cut below this share of its full size (0 = never skip).
