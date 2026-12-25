@@ -1,0 +1,4 @@
+{
+  "drift_short": {"max_signal_rise_pct": 0.3},
+  "momentum_long": {"limit_at_close": true}
+}

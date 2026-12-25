@@ -1,0 +1,3 @@
+# Selection protocol
+
+Use 2025 to screen individual changes. Compare each against its own strategy and the full shared-capital portfolio. Require improved strategy win rate and net, lower loss, and better portfolio net. Select the eligible rule with the highest portfolio net, retaining the baseline if none qualify. Freeze plan.json for 2026. Test market execution at 3, 6 and 10 basis points per side and repeat without December compounding. Inspect each component independently for reversals. Treat any revised combination as exploratory. The existing strategies were developed using portions of both years, so 2026 is a chronological check of the new changes only.

@@ -1,0 +1,5 @@
+{
+  "drift_short": {"max_signal_rise_pct": 0.3},
+  "noise_breakout": {"max_range3_pct": 5.0},
+  "momentum_long": {"limit_at_close": true}
+}

@@ -65,6 +65,8 @@ class DriftShort(Strategy):
         # skip when the first bar closes more than this % above VWAP / above the previous close; None = no check
         "max_vwap_ext_pct": 0.25,
         "max_change_pct": 1.1,
+        # Reject the top pick if the signal bar rose too far from its open.
+        "max_signal_rise_pct": None,
         # [[trigger %, keep %], ...]: once a bar closes trigger% in profit, the stop moves to keep% in profit
         # (above the ~0.16% round-trip costs on ₹40k, so a locked trade still nets a win). [] = no lock.
         # v4 was [[0.4, 0.2], [0.8, 0.4]].
@@ -75,6 +77,10 @@ class DriftShort(Strategy):
         if bar.bar_index != self.params["entry_bar"]:
             return None
         p = self.params
+        cap = p["max_signal_rise_pct"]
+        if cap is not None and (is_missing(getattr(bar, "open", None)) or
+                                bar.close / bar.open - 1 > cap / 100 + 1e-12):
+            return None
         vwap, prev_close = getattr(bar, "vwap", None), getattr(bar, "prev_close", None)
         if p["max_vwap_ext_pct"] is not None and not is_missing(vwap) and \
                 (bar.close / vwap - 1) * 100 > p["max_vwap_ext_pct"]:

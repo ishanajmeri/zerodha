@@ -43,6 +43,8 @@ class MomentumLong(Strategy):
     uses_indicators = False  # VWAP, day range and rvol come with the session context
     defaults = {
         "entry_bar": 17,
+        # Cap the buy at the signal close for the next bar only.
+        "limit_at_close": False,
         "min_day_return_pct": 0.5,
         "max_day_return_pct": 6.0,
         "min_range_pos": 0.7,
@@ -78,7 +80,8 @@ class MomentumLong(Strategy):
         score = 0.0 if is_missing(rvol) else float(rvol)
         target_r = p["target_pct"] / p["stop_pct"] if p["target_pct"] else None
         return Signal("long", bar.close * (1 - p["stop_pct"] / 100), target_r, score,
-                      {"day_return_pct": round(day_ret, 2), "rvol": score})
+                      {"day_return_pct": round(day_ret, 2), "rvol": score},
+                      limit_price=bar.close if p["limit_at_close"] else None)
 
     def manage(self, bar, position, state):
         p = self.params

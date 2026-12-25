@@ -1,0 +1,489 @@
+session,stocks,full_75_bars,index_bars,news_available,status,order_fade,drift_short,noise_breakout,drift_late,momentum_long,trades,net_inr
+2025-01-01,1332,1249,75,False,warm-up,news unavailable,missing index history,no pick,missing index history,no pick,0.0,0.0
+2025-01-02,1332,1253,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-03,1332,1264,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-06,1333,1273,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-07,1332,1261,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-08,1332,1267,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-09,1331,1263,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-10,1331,1268,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-13,1333,1280,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-14,1333,1267,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-15,1334,1254,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-16,1334,1249,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-17,1334,1248,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-20,1336,1244,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-21,1335,1256,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-22,1335,1260,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-23,1336,1247,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-24,1336,1258,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-27,1338,1269,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-28,1337,1267,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-29,1339,1251,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-30,1339,1255,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-01-31,1339,1265,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-02-03,1340,1270,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-02-04,1340,1266,75,True,warm-up,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-02-05,1341,1268,75,True,partial universe,NLCINDIA,capital used,no pick,capital used,NCC no fill or signal,1.0,9178.89
+2025-02-06,1342,1262,75,True,partial universe,AZAD,capital used,no pick,capital used,CASTROLIND,2.0,2060.38
+2025-02-07,1345,1268,75,True,partial universe,SOLARINDS,capital used,no pick,capital used,APOLLOTYRE no fill or signal,1.0,10131.88
+2025-02-10,1346,1286,75,True,partial universe,no pick,NETWEB,no pick,capital used,REDINGTON,2.0,24520.68
+2025-02-11,1345,1273,75,True,partial universe,no pick,no pick,no pick,NETWEB,NYKAA,2.0,2359.22
+2025-02-12,1345,1289,75,True,partial universe,no pick,ZENTEC,IRFC,capital used,capital used,2.0,-6450.23
+2025-02-13,1345,1268,75,True,partial universe,no pick,NETWEB,no pick,capital used,MUTHOOTFIN,2.0,-376.4
+2025-02-14,1346,1290,75,True,partial universe,RITES,capital used,no pick,capital used,GODFRYPHLP,2.0,21359.06
+2025-02-17,1348,1293,75,True,partial universe,no pick,no pick,ZENTEC no fill or signal,no pick,GLENMARK,1.0,-19926.87
+2025-02-18,1347,1275,75,True,partial universe,no pick,no pick,no pick,NETWEB,no pick,1.0,-6627.17
+2025-02-19,1348,1277,75,True,partial universe,no pick,no pick,GRSE,no pick,AUROPHARMA,2.0,23874.88
+2025-02-20,1348,1271,75,True,partial universe,no pick,no pick,no pick,no pick,APLAPOLLO,1.0,24475.46
+2025-02-21,1348,1267,75,True,partial universe,no pick,NETWEB,CYIENT,capital used,capital used,2.0,-4180.8
+2025-02-24,1349,1277,75,True,partial universe,no pick,no pick,no pick,no pick,GODREJIND no fill or signal,0.0,0.0
+2025-02-25,1350,1262,75,True,partial universe,no pick,TI,no pick,capital used,ARE&M no fill or signal,1.0,2668.85
+2025-02-27,1351,1268,75,True,partial universe,no pick,no pick,POLYCAB,JBMA,capital used,2.0,39545.66
+2025-02-28,1351,1282,75,True,partial universe,no pick,no pick,PATANJALI,no pick,POLYCAB no fill or signal,1.0,2511.57
+2025-03-03,1352,1288,75,True,partial universe,no pick,no pick,no pick,TARIL,NH,2.0,21462.59
+2025-03-04,1352,1276,75,True,partial universe,no pick,no pick,no pick,no pick,JIOFIN no fill or signal,0.0,0.0
+2025-03-05,1352,1273,75,True,partial universe,no pick,TARIL,COFORGE,capital used,capital used,2.0,-12283.75
+2025-03-06,1351,1282,75,True,partial universe,no pick,no pick,no pick,no pick,TRITURBINE,1.0,-19967.07
+2025-03-07,1352,1277,75,True,partial universe,RITES,capital used,no pick,capital used,SRF,2.0,7112.8
+2025-03-10,1352,1268,75,True,partial universe,RAILTEL,capital used,no pick,capital used,INDUSINDBK,2.0,19116.38
+2025-03-11,1352,1275,75,True,partial universe,no pick,no pick,INDUSINDBK,no pick,MFSL,2.0,6783.03
+2025-03-12,1351,1265,75,True,partial universe,no pick,no pick,no pick,EMBDL,KAYNES no fill or signal,1.0,13136.56
+2025-03-13,1353,1265,75,True,partial universe,no pick,no pick,no pick,no pick,DMART,1.0,-20250.46
+2025-03-17,1353,1268,75,True,partial universe,no pick,SENCO,no pick,capital used,KEC,2.0,5692.61
+2025-03-18,1353,1281,75,True,partial universe,IRCON,capital used,no pick,capital used,ELGIEQUIP,2.0,-23196.07
+2025-03-19,1355,1276,75,True,partial universe,no pick,no pick,ITCHOTELS,no pick,NTPC no fill or signal,1.0,-8751.93
+2025-03-20,1355,1280,75,True,partial universe,NCC,capital used,no pick,capital used,BHARATFORG,2.0,-5460.96
+2025-03-21,1355,1287,75,True,partial universe,no pick,no pick,no pick,no pick,MANAPPURAM,1.0,61786.64
+2025-03-24,1356,1290,75,True,partial universe,NCC,capital used,no pick,capital used,BHARTIHEXA,2.0,23411.18
+2025-03-25,1356,1295,75,True,partial universe,ENGINERSIN,capital used,no pick,capital used,SBICARD no fill or signal,1.0,24144.9
+2025-03-26,1357,1288,75,True,partial universe,NCC,capital used,no pick,capital used,HEGAM,2.0,-16983.92
+2025-03-27,1358,1281,75,True,partial universe,no pick,INDUSINDBK,no pick,capital used,SONACOMS,2.0,-20495.74
+2025-03-28,1358,1285,75,True,partial universe,FORCEMOT,capital used,no pick,capital used,CGCL,2.0,16175.42
+2025-04-01,1359,1288,75,True,partial universe,HAL,capital used,no pick,capital used,IDFCFIRSTB,2.0,16951.52
+2025-04-02,1359,1278,75,True,partial universe,no pick,no pick,no pick,no pick,TATACONSUM,1.0,-2646.12
+2025-04-03,1359,1273,75,True,partial universe,no pick,no pick,AVANTIFEED,no pick,IDFCFIRSTB,2.0,9389.62
+2025-04-04,1359,1293,75,True,partial universe,no pick,ABREL,BHARATFORG,capital used,capital used,2.0,15146.95
+2025-04-07,1359,1299,75,True,partial universe,no pick,no pick,TRENT,no pick,GMRAIRPORT no fill or signal,1.0,15303.14
+2025-04-08,1359,1289,75,True,partial universe,no pick,no pick,no pick,no pick,VIJAYA no fill or signal,0.0,0.0
+2025-04-09,1359,1286,75,True,partial universe,no pick,no pick,no pick,no pick,NESTLEIND,1.0,9933.82
+2025-04-11,1360,1292,75,True,partial universe,OLECTRA,capital used,no pick,capital used,PIIND,2.0,25019.47
+2025-04-15,1360,1296,75,True,partial universe,no pick,no pick,ELGIEQUIP,no pick,GRAVITA,2.0,-11835.27
+2025-04-16,1360,1297,75,True,partial universe,no pick,NATIONALUM,no pick,capital used,ICICILIFE no fill or signal,1.0,11584.0
+2025-04-17,1361,1293,75,True,partial universe,no pick,HAPPSTMNDS,no pick,capital used,KFINTECH no fill or signal,1.0,-2959.65
+2025-04-21,1361,1305,75,True,partial universe,no pick,no pick,no pick,no pick,LTF,1.0,10020.13
+2025-04-22,1361,1305,75,True,partial universe,no pick,no pick,no pick,no pick,WAAREEENER,1.0,-19652.6
+2025-04-23,1361,1299,75,True,partial universe,no pick,no pick,no pick,no pick,HCLTECH,1.0,7276.23
+2025-04-24,1361,1298,75,True,partial universe,no pick,NATIONALUM,no pick,capital used,DALBHARAT,2.0,1250.46
+2025-04-25,1361,1299,75,True,partial universe,no pick,no pick,no pick,no pick,WAAREEENER,1.0,-19972.53
+2025-04-28,1361,1304,75,True,partial universe,no pick,no pick,no pick,no pick,LTF,1.0,2257.45
+2025-04-29,1361,1287,75,True,partial universe,no pick,no pick,no pick,no pick,GRSE,1.0,59770.6
+2025-04-30,1361,1289,75,True,partial universe,no pick,no pick,RHIM,no pick,VMM,2.0,-20303.67
+2025-05-02,1361,1297,75,True,partial universe,no pick,no pick,no pick,no pick,ADANIPORTS,1.0,-20153.26
+2025-05-05,1361,1282,75,True,partial universe,IRCON,capital used,no pick,capital used,HINDPETRO,2.0,-8217.62
+2025-05-06,1362,1282,75,True,partial universe,IRCON,capital used,no pick,capital used,CEATLTD,2.0,13502.42
+2025-05-07,1361,1285,75,True,partial universe,no pick,no pick,no pick,no pick,VTL,1.0,-19973.6
+2025-05-08,1362,1276,75,True,partial universe,no pick,no pick,no pick,no pick,CEATLTD,1.0,-19655.37
+2025-05-09,1362,1286,75,True,partial universe,no pick,no pick,BDL,no pick,TITAN,2.0,3928.08
+2025-05-12,1362,1281,75,True,partial universe,no pick,no pick,NETWEB,no pick,PATANJALI,2.0,13811.21
+2025-05-13,1362,1292,75,True,partial universe,no pick,RKFORGE,no pick,capital used,PAYTM,2.0,-2486.97
+2025-05-14,1362,1294,75,True,partial universe,no pick,no pick,no pick,no pick,ABCAPITAL no fill or signal,0.0,0.0
+2025-05-15,1362,1304,75,True,partial universe,no pick,no pick,no pick,PGEL,JSWSTEEL,2.0,7225.17
+2025-05-16,1362,1300,75,True,partial universe,no pick,no pick,COCHINSHIP,PGEL,capital used,2.0,25413.58
+2025-05-19,1362,1307,75,True,partial universe,no pick,TARIL,no pick,capital used,TITAGARH,2.0,-8427.7
+2025-05-20,1362,1299,75,True,partial universe,no pick,no pick,no pick,no pick,DLF,1.0,-20130.1
+2025-05-21,1362,1292,75,True,partial universe,IRCON,capital used,no pick,capital used,GLAXO no fill or signal,1.0,3174.21
+2025-05-22,1362,1287,75,True,partial universe,no pick,PGEL,no pick,capital used,ASTRAL,2.0,19171.2
+2025-05-23,1363,1299,75,True,partial universe,no pick,no pick,no pick,no pick,RAMCOCEM,1.0,3184.16
+2025-05-26,1363,1298,75,True,partial universe,no pick,no pick,no pick,no pick,GVT&D no fill or signal,0.0,0.0
+2025-05-27,1364,1293,75,True,partial universe,no pick,ABFRL,no pick,capital used,PGEL,2.0,-18502.13
+2025-05-28,1365,1288,75,True,partial universe,no pick,ABFRL,no pick,capital used,ITC,2.0,5698.23
+2025-05-29,1366,1293,75,True,partial universe,no pick,no pick,no pick,no pick,CUMMINSIND,1.0,25895.98
+2025-05-30,1366,1290,75,True,partial universe,no pick,ABFRL,no pick,capital used,OLAELEC,2.0,6039.09
+2025-06-02,1368,1302,75,True,partial universe,no pick,CHAMBLFERT,RPOWER no fill or signal,capital used,MAHABANK,2.0,-647.7
+2025-06-03,1369,1307,75,True,partial universe,no pick,no pick,no pick,no pick,INDIANB,1.0,-20064.12
+2025-06-04,1369,1303,75,True,partial universe,TECHNOE,capital used,no pick,capital used,SBICARD no fill or signal,1.0,-12494.73
+2025-06-05,1369,1298,75,True,partial universe,NEWGEN,capital used,FACT,capital used,capital used,2.0,23306.29
+2025-06-06,1369,1311,75,True,partial universe,no pick,CHAMBLFERT,FACT no fill or signal,capital used,PNBHOUSING,2.0,24394.54
+2025-06-09,1369,1313,75,True,partial universe,AFCONS,capital used,no pick,capital used,IEX,2.0,-12160.83
+2025-06-10,1369,1308,75,True,partial universe,no pick,no pick,no pick,no pick,PHOENIXLTD,1.0,-20398.85
+2025-06-11,1371,1309,75,True,partial universe,TEXRAIL,capital used,TTML,capital used,capital used,2.0,23571.41
+2025-06-12,1371,1314,75,True,partial universe,no pick,no pick,no pick,AVANTIFEED,ASIANPAINT no fill or signal,1.0,6559.21
+2025-06-13,1371,1309,75,True,partial universe,no pick,no pick,no pick,no pick,HINDPETRO,1.0,8953.24
+2025-06-16,1371,1313,75,True,partial universe,HBLENGINE,capital used,DBREALTY no fill or signal,capital used,PIIND,2.0,7037.18
+2025-06-17,1371,1303,75,True,partial universe,no pick,no pick,no pick,GRAVITA,VMM no fill or signal,1.0,10408.59
+2025-06-18,1371,1297,75,True,partial universe,no pick,GRAVITA,no pick,capital used,DMART no fill or signal,1.0,-6705.88
+2025-06-19,1372,1309,75,True,partial universe,no pick,no pick,JUBLINGREA,no pick,BIOCON,2.0,-15927.39
+2025-06-20,1373,1300,75,True,partial universe,no pick,no pick,no pick,no pick,PFC,1.0,-10182.05
+2025-06-23,1374,1305,75,True,partial universe,no pick,no pick,APOLLO,no pick,SUPREMEIND,2.0,3109.85
+2025-06-24,1374,1318,75,True,partial universe,EIEL,capital used,no pick,capital used,SWANCORP,2.0,-20209.27
+2025-06-25,1375,1300,75,True,partial universe,no pick,no pick,no pick,no pick,EIEL,1.0,-17745.46
+2025-06-26,1375,1307,75,True,partial universe,TEXRAIL,capital used,no pick,capital used,NUVAMA,2.0,19041.75
+2025-06-27,1375,1309,75,True,partial universe,no pick,no pick,ADANIPOWER,no pick,GODFRYPHLP,2.0,21776.89
+2025-06-30,1375,1317,75,True,partial universe,BHEL,capital used,no pick,capital used,LAURUSLABS,2.0,9204.69
+2025-07-01,1378,1312,75,True,partial universe,no pick,no pick,no pick,no pick,BALKRISIND,1.0,2401.52
+2025-07-02,1381,1310,75,True,partial universe,RITES,capital used,no pick,capital used,RITES no fill or signal,1.0,-12946.2
+2025-07-03,1381,1322,75,True,partial universe,no pick,no pick,no pick,no pick,ASTERDM,1.0,46741.82
+2025-07-04,1381,1314,75,True,partial universe,no pick,no pick,PARAS,no pick,BOSCHLTD,2.0,11707.52
+2025-07-07,1381,1317,75,True,partial universe,no pick,CCAVENUE,no pick,capital used,DABUR no fill or signal,1.0,-2711.12
+2025-07-08,1381,1319,75,True,partial universe,JSWINFRA,capital used,no pick,capital used,KOTAKBANK no fill or signal,1.0,-2960.91
+2025-07-09,1382,1306,75,True,partial universe,no pick,CCAVENUE,no pick,capital used,SYRMA no fill or signal,1.0,578.41
+2025-07-10,1383,1314,75,True,partial universe,EIEL,capital used,no pick,capital used,SAMMAANCAP,2.0,7083.44
+2025-07-11,1383,1315,75,True,partial universe,no pick,no pick,AMBER,no pick,HINDUNILVR no fill or signal,1.0,-220.05
+2025-07-14,1385,1319,75,True,partial universe,NCC,capital used,no pick,capital used,CARTRADE,2.0,3520.27
+2025-07-15,1384,1317,75,True,partial universe,DEEPAKFERT,capital used,no pick,capital used,TEJASNET no fill or signal,1.0,-12214.75
+2025-07-16,1385,1322,75,True,partial universe,no pick,COCHINSHIP,no pick,capital used,SWANCORP,2.0,-12143.56
+2025-07-17,1386,1321,75,True,partial universe,KPIL,capital used,no pick,capital used,THERMAX,2.0,50309.91
+2025-07-18,1386,1310,75,True,partial universe,AFCONS,capital used,EIEL,capital used,capital used,2.0,33556.81
+2025-07-21,1387,1317,75,True,partial universe,IRCON,capital used,no pick,capital used,NATIONALUM no fill or signal,1.0,5032.6
+2025-07-22,1388,1316,75,True,partial universe,AFCONS,capital used,360ONE,capital used,capital used,2.0,-1681.62
+2025-07-23,1388,1316,75,True,partial universe,no pick,no pick,no pick,no pick,PARADEEP,1.0,2169.62
+2025-07-24,1388,1315,75,True,partial universe,WABAG,capital used,FORCEMOT,capital used,capital used,2.0,16729.1
+2025-07-25,1389,1320,75,True,partial universe,no pick,ABREL,IEX no fill or signal,capital used,PHOENIXLTD no fill or signal,1.0,12204.93
+2025-07-28,1389,1317,75,True,partial universe,no pick,ABREL,no pick,capital used,VIMTALABS,2.0,16778.26
+2025-07-29,1389,1316,75,True,partial universe,no pick,MARKSANS,no pick,capital used,VIMTALABS,2.0,3420.42
+2025-07-30,1391,1304,75,True,partial universe,no pick,no pick,GODFRYPHLP,ABREL,capital used,2.0,-3365.84
+2025-07-31,1393,1322,75,True,partial universe,no pick,no pick,no pick,no pick,JIOFIN,1.0,2257.31
+2025-08-01,1394,1325,75,True,partial universe,no pick,ABREL no fill or signal,no pick,no pick,RADICO,1.0,2252.5
+2025-08-04,1394,1319,75,True,partial universe,TITAGARH,capital used,GMDCLTD,capital used,capital used,2.0,1522.71
+2025-08-05,1395,1317,75,True,partial universe,no pick,IEX,no pick,capital used,GODFRYPHLP,2.0,5636.25
+2025-08-06,1398,1322,75,True,partial universe,no pick,DIGITIDE no fill or signal,no pick,no pick,TRANSRAILL no fill or signal,0.0,0.0
+2025-08-07,1399,1326,75,True,partial universe,no pick,no pick,no pick,no pick,ETERNAL no fill or signal,0.0,0.0
+2025-08-08,1399,1318,75,True,partial universe,no pick,no pick,no pick,no pick,KAJARIACER,1.0,2257.4
+2025-08-11,1399,1316,75,True,partial universe,no pick,no pick,PGEL no fill or signal,no pick,VOLTAS no fill or signal,0.0,0.0
+2025-08-12,1399,1312,75,True,partial universe,no pick,no pick,no pick,no pick,HBLENGINE,1.0,-18368.26
+2025-08-13,1400,1312,75,True,partial universe,SHAKTIPUMP,capital used,JMFINANCIL,capital used,capital used,2.0,20454.42
+2025-08-14,1402,1318,75,True,partial universe,RVNL,capital used,no pick,capital used,NAUKRI,2.0,14766.24
+2025-08-18,1401,1332,75,True,partial universe,KEC,capital used,no pick,capital used,ASHOKLEY no fill or signal,1.0,-12280.83
+2025-08-19,1403,1315,75,True,partial universe,no pick,no pick,no pick,no pick,INOXWIND,1.0,-19971.85
+2025-08-20,1406,1322,75,True,partial universe,no pick,MARKSANS,no pick,capital used,DABUR,2.0,14204.03
+2025-08-21,1406,1331,75,True,partial universe,RAILTEL,capital used,no pick,capital used,DEVYANI,2.0,4623.85
+2025-08-22,1405,1310,75,True,partial universe,no pick,MARKSANS,FORCEMOT,capital used,capital used,2.0,17697.0
+2025-08-25,1406,1327,75,True,partial universe,no pick,no pick,no pick,MARKSANS,GPIL,2.0,-18676.83
+2025-08-26,1409,1319,75,True,partial universe,PROTEAN,capital used,no pick,capital used,ECLERX,2.0,35922.34
+2025-08-28,1409,1328,75,True,partial universe,NEWGEN,capital used,no pick,capital used,ACE no fill or signal,1.0,4412.42
+2025-08-29,1408,1323,75,True,partial universe,no pick,PGEL,APOLLO,capital used,capital used,2.0,16303.17
+2025-09-01,1409,1333,75,True,partial universe,TORNTPOWER,capital used,ENRIN,capital used,capital used,2.0,344.91
+2025-09-02,1409,1346,75,True,partial universe,no pick,no pick,no pick,no pick,QPOWER,1.0,-7694.99
+2025-09-03,1410,1335,75,True,partial universe,QUADFUTURE,capital used,no pick,capital used,SYRMA,2.0,-7708.63
+2025-09-04,1411,1331,75,True,partial universe,BHEL,capital used,no pick,capital used,EMAMILTD,2.0,17879.97
+2025-09-05,1410,1326,75,True,partial universe,no pick,no pick,no pick,PGEL,FIRSTCRY,2.0,31755.51
+2025-09-08,1411,1339,75,True,partial universe,no pick,no pick,GMDCLTD no fill or signal,no pick,ADANIPOWER no fill or signal,0.0,0.0
+2025-09-09,1411,1321,75,True,partial universe,RAILTEL,capital used,MOSCHIP,capital used,capital used,2.0,-10694.48
+2025-09-10,1411,1340,75,True,partial universe,no pick,no pick,no pick,no pick,IDBI no fill or signal,0.0,0.0
+2025-09-11,1411,1333,75,True,partial universe,KPIL,capital used,no pick,capital used,ADANIPOWER,2.0,-22938.52
+2025-09-12,1413,1327,75,True,partial universe,no pick,no pick,no pick,no pick,HINDCOPPER,1.0,2017.77
+2025-09-15,1414,1347,75,True,partial universe,DIACABS,capital used,no pick,capital used,JBMA,2.0,-5207.0
+2025-09-16,1413,1330,75,True,partial universe,NCC,capital used,no pick,capital used,COCHINSHIP no fill or signal,1.0,2459.82
+2025-09-17,1415,1344,75,True,partial universe,RAILTEL,capital used,GRSE,capital used,capital used,2.0,2288.91
+2025-09-18,1415,1346,75,True,partial universe,COCHINSHIP,capital used,no pick,capital used,NEWGEN no fill or signal,1.0,5351.91
+2025-09-19,1415,1347,75,True,partial universe,no pick,SMLMAH,no pick,capital used,MAMATA,2.0,-12214.65
+2025-09-22,1416,1351,75,True,partial universe,no pick,no pick,ADANIPOWER,no pick,ADANIGREEN,2.0,34402.74
+2025-09-23,1416,1342,75,True,partial universe,KEC,capital used,no pick,capital used,ADANIENT,2.0,29796.53
+2025-09-24,1416,1348,75,True,partial universe,no pick,no pick,no pick,no pick,CANBK no fill or signal,0.0,0.0
+2025-09-25,1417,1347,75,True,partial universe,NEWGEN,capital used,ATHERENERG,capital used,capital used,2.0,10919.25
+2025-09-26,1419,1348,75,True,partial universe,no pick,no pick,KALYANKJIL,no pick,TATAINVEST,2.0,-4478.66
+2025-09-29,1421,1344,75,True,partial universe,AZAD,capital used,no pick,capital used,BPCL no fill or signal,1.0,-3318.56
+2025-09-30,1424,1347,75,True,partial universe,no pick,no pick,no pick,PRAJIND,COFORGE,2.0,9236.99
+2025-10-01,1426,1343,75,True,partial universe,NEWGEN,capital used,no pick,capital used,HUDCO no fill or signal,1.0,5547.66
+2025-10-03,1427,1361,75,True,partial universe,no pick,no pick,SAMMAANCAP,no pick,NATIONALUM,2.0,-17664.59
+2025-10-06,1429,1364,75,True,partial universe,no pick,no pick,POONAWALLA,no pick,DELHIVERY,2.0,12296.99
+2025-10-07,1428,1359,75,True,partial universe,LTM,capital used,CDSL,capital used,capital used,2.0,769.79
+2025-10-08,1429,1365,75,True,partial universe,no pick,KRBL,no pick,capital used,NATIONALUM,2.0,5611.4
+2025-10-09,1429,1352,75,True,partial universe,no pick,no pick,no pick,no pick,GRANULES,1.0,-12074.08
+2025-10-10,1430,1351,75,True,partial universe,no pick,MICEL,ITI,capital used,capital used,2.0,-14562.84
+2025-10-13,1432,1360,75,True,partial universe,no pick,no pick,no pick,no pick,KFINTECH,1.0,31109.4
+2025-10-14,1433,1366,75,True,partial universe,KEC,capital used,WAAREERTL,capital used,capital used,2.0,-728.61
+2025-10-15,1433,1365,75,True,partial universe,no pick,no pick,no pick,no pick,ICICIGI no fill or signal,0.0,0.0
+2025-10-16,1435,1362,75,True,partial universe,no pick,no pick,GMBREW no fill or signal,no pick,HDFCAMC,1.0,-19727.35
+2025-10-17,1436,1367,75,True,partial universe,no pick,HYUNDAI,no pick,capital used,BLS,2.0,13127.41
+2025-10-20,1437,1372,75,True,partial universe,no pick,no pick,AVANTEL,no pick,RADICO,2.0,10801.01
+2025-10-23,1437,1380,75,True,partial universe,BEL,capital used,no pick,capital used,BHARATFORG,2.0,466.09
+2025-10-24,1437,1361,75,True,partial universe,no pick,no pick,no pick,HYUNDAI no fill or signal,THYROCARE,1.0,-5659.43
+2025-10-27,1437,1374,75,True,partial universe,VIKRAN,capital used,no pick,capital used,PREMIERENE no fill or signal,1.0,-11485.02
+2025-10-28,1437,1364,75,True,partial universe,no pick,APOLLO,no pick,capital used,INDUSTOWER,2.0,13860.32
+2025-10-29,1437,1365,75,True,partial universe,no pick,no pick,SAIL,no pick,GRAPHITE,2.0,3644.55
+2025-10-30,1437,1360,75,True,partial universe,no pick,no pick,IXIGO,no pick,SAGILITY,2.0,-9202.54
+2025-10-31,1436,1356,75,True,partial universe,MTARTECH,capital used,IDBI,capital used,capital used,2.0,-6538.34
+2025-11-03,1437,1363,75,True,partial universe,ZENTEC,capital used,no pick,capital used,WOCKPHARMA,2.0,-390.26
+2025-11-04,1436,1358,75,True,partial universe,no pick,TATAINVEST,POWERINDIA,capital used,capital used,2.0,18941.6
+2025-11-06,1437,1370,75,True,partial universe,GARUDA,capital used,REDINGTON,capital used,capital used,2.0,-9458.72
+2025-11-07,1439,1371,75,True,partial universe,no pick,no pick,AMBER,no pick,CCL no fill or signal,1.0,-12833.85
+2025-11-10,1441,1383,75,True,partial universe,no pick,QUADFUTURE,HBLENGINE,capital used,capital used,2.0,-7161.81
+2025-11-11,1440,1345,75,True,partial universe,no pick,no pick,no pick,MOSCHIP,SYRMA,2.0,13376.13
+2025-11-12,1442,1358,75,True,partial universe,no pick,no pick,ADANIENT,no pick,ADANIENT no fill or signal,1.0,14095.61
+2025-11-13,1443,1348,75,True,partial universe,no pick,no pick,no pick,BLUEJET,ASHOKLEY,2.0,2973.49
+2025-11-14,1445,1343,75,True,partial universe,no pick,no pick,no pick,no pick,MUTHOOTFIN,1.0,3899.76
+2025-11-17,1446,1354,75,True,partial universe,no pick,no pick,no pick,no pick,GLENMARK no fill or signal,0.0,0.0
+2025-11-18,1447,1346,75,True,partial universe,no pick,no pick,no pick,NETWEB,HUDCO,2.0,-9569.9
+2025-11-19,1449,1353,75,True,partial universe,no pick,no pick,no pick,no pick,INTELLECT,1.0,2048.04
+2025-11-20,1449,1353,75,True,partial universe,no pick,no pick,EPACKPEB no fill or signal,QUADFUTURE,CDSL no fill or signal,1.0,1428.69
+2025-11-21,1450,1347,75,True,partial universe,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2025-11-24,1452,1363,75,True,partial universe,no pick,no pick,no pick,no pick,POLYMED no fill or signal,0.0,0.0
+2025-11-25,1451,1335,75,True,partial universe,MCLOUD,capital used,AWL,capital used,capital used,2.0,49261.92
+2025-11-26,1452,1331,75,True,partial universe,NCC,capital used,no pick,capital used,BHARTIARTL no fill or signal,1.0,-495.25
+2025-11-27,1452,1343,75,True,partial universe,no pick,no pick,no pick,no pick,GMDCLTD,1.0,2100.66
+2025-11-28,1453,1342,75,True,partial universe,no pick,no pick,no pick,no pick,SRF no fill or signal,0.0,0.0
+2025-12-01,1455,1346,75,True,partial universe,no pick,no pick,no pick,QPOWER,KFINTECH no fill or signal,1.0,1900.69
+2025-12-02,1454,1343,75,True,partial universe,BDL,capital used,no pick,capital used,MAHABANK,2.0,3873.65
+2025-12-03,1455,1327,75,True,partial universe,no pick,QPOWER,ASTEC,capital used,capital used,2.0,-3595.73
+2025-12-04,1455,1336,75,True,partial universe,PACEDIGITK,capital used,no pick,capital used,JSWDULUX no fill or signal,1.0,5220.71
+2025-12-05,1456,1333,75,True,partial universe,ZENTEC,capital used,no pick,capital used,PATANJALI,2.0,18029.69
+2025-12-08,1457,1380,75,True,partial universe,no pick,MBEL,no pick,capital used,POLICYBZR,2.0,13350.53
+2025-12-09,1457,1376,75,True,partial universe,no pick,HBLENGINE,no pick,capital used,DREDGECORP,2.0,-5597.58
+2025-12-10,1460,1347,75,True,partial universe,no pick,no pick,no pick,no pick,HINDZINC,1.0,2257.41
+2025-12-11,1460,1357,75,True,partial universe,no pick,no pick,no pick,no pick,HINDZINC,1.0,-12491.01
+2025-12-12,1461,1346,75,True,partial universe,no pick,no pick,no pick,no pick,NEOGEN no fill or signal,0.0,0.0
+2025-12-15,1463,1346,75,True,partial universe,KEC,capital used,no pick,capital used,IOC,2.0,10437.34
+2025-12-16,1463,1323,75,True,partial universe,no pick,KAYNES,no pick,capital used,PARADEEP,2.0,-6977.43
+2025-12-17,1465,1322,75,True,partial universe,no pick,no pick,no pick,VIKRAMSOLR,no pick,1.0,-943.9
+2025-12-18,1465,1348,75,True,partial universe,TITAGARH,capital used,no pick,capital used,CROMPTON no fill or signal,1.0,2341.98
+2025-12-19,1466,1344,75,True,partial universe,no pick,no pick,no pick,no pick,ITI no fill or signal,0.0,0.0
+2025-12-22,1466,1355,75,True,partial universe,GVT&D,capital used,no pick,capital used,LENSKART,2.0,11164.32
+2025-12-23,1467,1348,75,True,partial universe,no pick,no pick,BELRISE,no pick,COALINDIA no fill or signal,1.0,2627.12
+2025-12-24,1467,1366,75,True,partial universe,VIKRAN,capital used,no pick,capital used,MANAPPURAM no fill or signal,1.0,8569.03
+2025-12-26,1467,1351,75,True,partial universe,VIKRAN,capital used,RVNL,capital used,capital used,2.0,16903.01
+2025-12-29,1467,1368,75,True,partial universe,WABAG,capital used,no pick,capital used,SAIL no fill or signal,1.0,8055.22
+2025-12-30,1468,1350,75,True,partial universe,no pick,KAYNES,no pick,capital used,PARADEEP no fill or signal,1.0,2039.01
+2025-12-31,1468,1372,75,True,partial universe,DSSL,capital used,no pick,capital used,ORIENTTECH no fill or signal,1.0,-5409.31
+2026-01-01,1468,1334,75,True,partial universe,NCC,capital used,no pick,capital used,ADANIPOWER,2.0,-786.51
+2026-01-02,1468,1372,75,True,partial universe,RAILTEL,capital used,no pick,capital used,BOSCHLTD no fill or signal,1.0,-643.99
+2026-01-05,1468,1370,75,True,partial universe,no pick,KAYNES,no pick,capital used,CIPLA no fill or signal,1.0,2654.68
+2026-01-06,1469,1371,75,True,partial universe,no pick,HUBTOWN,no pick,capital used,NETWEB,2.0,-5974.67
+2026-01-07,1469,1358,75,True,partial universe,WELCORP,capital used,no pick,capital used,IEX no fill or signal,1.0,2190.63
+2026-01-08,1469,1385,75,True,partial universe,no pick,BALUFORGE,no pick,capital used,CGPOWER no fill or signal,1.0,-12868.68
+2026-01-09,1470,1384,75,True,partial universe,no pick,KIRIINDUS no fill or signal,no pick,no pick,MAZDOCK,1.0,-19878.43
+2026-01-12,1470,1393,75,True,partial universe,no pick,KIRIINDUS,no pick,capital used,no pick,1.0,1885.28
+2026-01-13,1470,1371,75,True,partial universe,WABAG,capital used,no pick,capital used,OIL,2.0,18271.42
+2026-01-14,1470,1369,75,True,partial universe,no pick,PREMIERENE,no pick,capital used,ONGC,2.0,-5601.67
+2026-01-16,1470,1379,75,True,partial universe,KERNEX,capital used,no pick,capital used,ANGELONE,2.0,-3832.57
+2026-01-19,1471,1370,75,True,partial universe,no pick,BALUFORGE,no pick,capital used,TECHM,2.0,9494.28
+2026-01-20,1472,1401,75,True,partial universe,no pick,no pick,no pick,IMFA,JINDALSAW,2.0,12961.31
+2026-01-21,1473,1407,75,True,partial universe,no pick,no pick,KALYANKJIL,no pick,MRPL,2.0,61285.66
+2026-01-22,1473,1353,75,True,partial universe,no pick,no pick,SILVERBEES,no pick,DRREDDY,2.0,29209.9
+2026-01-23,1473,1383,75,True,partial universe,no pick,no pick,no pick,BALUFORGE,APLAPOLLO,2.0,2746.38
+2026-01-27,1473,1388,75,True,partial universe,no pick,BALUFORGE,no pick,capital used,ADANIENT no fill or signal,1.0,-1947.28
+2026-01-28,1474,1381,75,True,partial universe,no pick,no pick,no pick,PREMIERENE,MOTILALOFS,2.0,1576.43
+2026-01-29,1474,1397,75,True,partial universe,no pick,PREMIERENE,CSBBANK no fill or signal,capital used,PPLPHARMA,2.0,13149.87
+2026-01-30,1474,1371,75,True,partial universe,no pick,no pick,CUPID,no pick,DELHIVERY,2.0,-3093.31
+2026-02-02,1474,1376,75,True,partial universe,no pick,no pick,SILVERBEES no fill or signal,no pick,HINDPETRO,1.0,-20114.63
+2026-02-03,1474,1395,75,True,partial universe,KEC,capital used,no pick,capital used,ADANIENT,2.0,14597.83
+2026-02-04,1474,1382,75,True,partial universe,no pick,CSBBANK,no pick,capital used,IOC no fill or signal,1.0,-4886.36
+2026-02-05,1474,1362,75,True,partial universe,no pick,no pick,no pick,ASHAPURMIN,CUMMINSIND,2.0,28087.94
+2026-02-06,1474,1357,75,True,partial universe,no pick,CSBBANK,no pick,capital used,HDBFS no fill or signal,1.0,2669.52
+2026-02-09,1474,1388,75,True,partial universe,no pick,no pick,no pick,SYNGENE,JKTYRE,2.0,-17845.52
+2026-02-10,1474,1385,75,True,partial universe,RAILTEL,capital used,no pick,capital used,TIINDIA,2.0,22902.42
+2026-02-11,1474,1360,75,True,partial universe,no pick,no pick,no pick,NEWGEN,EDELWEISS no fill or signal,1.0,7247.13
+2026-02-12,1474,1362,75,True,partial universe,KERNEX,capital used,no pick,capital used,BHEL,2.0,17126.09
+2026-02-13,1474,1367,75,True,partial universe,no pick,no pick,no pick,no pick,PIIND,1.0,-19502.92
+2026-02-16,1477,1382,75,True,partial universe,no pick,ASHAPURMIN,no pick,capital used,TORNTPHARM no fill or signal,1.0,-12869.92
+2026-02-17,1477,1370,75,True,partial universe,no pick,ONESOURCE,no pick,capital used,ITC no fill or signal,1.0,-6916.32
+2026-02-18,1477,1353,75,True,partial universe,no pick,no pick,GODFRYPHLP,SYNGENE,capital used,2.0,44620.7
+2026-02-19,1479,1378,75,True,partial universe,no pick,no pick,NEWGEN,CSBBANK no fill or signal,HSCL no fill or signal,1.0,14515.8
+2026-02-20,1479,1361,75,True,partial universe,no pick,IXIGO,no pick,capital used,SUPREMEIND no fill or signal,1.0,2120.03
+2026-02-23,1479,1370,75,True,partial universe,RAILTEL,capital used,IDFCFIRSTB,capital used,capital used,2.0,-1254.24
+2026-02-24,1479,1379,75,True,partial universe,no pick,CSBBANK,no pick,capital used,NATCOPHARM,2.0,-7036.98
+2026-02-25,1480,1375,75,True,partial universe,no pick,no pick,no pick,no pick,PREMIERENE,1.0,-19962.19
+2026-02-26,1480,1372,75,True,partial universe,SHAILY,capital used,no pick,capital used,MANKIND,2.0,15202.29
+2026-02-27,1481,1352,75,True,partial universe,no pick,ECLERX,no pick,capital used,TEJASNET,2.0,30698.02
+2026-03-02,1482,1413,75,True,partial universe,no pick,no pick,no pick,no pick,UJJIVANSFB,1.0,2257.53
+2026-03-04,1483,1410,75,True,partial universe,no pick,no pick,no pick,no pick,RELIANCE no fill or signal,0.0,0.0
+2026-03-05,1483,1376,75,True,partial universe,no pick,no pick,no pick,ECLERX,MAZDOCK,2.0,42265.07
+2026-03-06,1484,1375,75,True,partial universe,no pick,no pick,MAZDOCK no fill or signal,no pick,GRSE,1.0,2082.56
+2026-03-09,1484,1407,75,True,partial universe,no pick,no pick,no pick,no pick,RELIANCE,1.0,19419.38
+2026-03-10,1484,1397,75,True,partial universe,no pick,no pick,no pick,no pick,RSYSTEMS no fill or signal,0.0,0.0
+2026-03-11,1485,1384,75,True,partial universe,no pick,GOLDIAM,GRAPHITE,capital used,capital used,2.0,-14108.4
+2026-03-12,1486,1405,75,True,partial universe,KEC,capital used,no pick,capital used,TATAPOWER,2.0,-7569.1
+2026-03-13,1487,1421,75,True,partial universe,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2026-03-16,1487,1421,75,True,partial universe,WABAG,capital used,no pick,capital used,MRPL,2.0,41574.92
+2026-03-17,1487,1405,75,True,partial universe,no pick,no pick,no pick,no pick,ACUTAAS no fill or signal,0.0,0.0
+2026-03-18,1487,1395,75,True,partial universe,no pick,no pick,no pick,no pick,CYIENTDLM,1.0,18947.53
+2026-03-19,1488,1390,75,True,partial universe,no pick,no pick,no pick,no pick,HDFCBANK,1.0,2257.07
+2026-03-20,1488,1402,75,True,partial universe,no pick,no pick,no pick,no pick,LTM,1.0,28787.15
+2026-03-23,1488,1444,75,True,partial universe,no pick,no pick,no pick,no pick,no pick,0.0,0.0
+2026-03-24,1489,1428,75,True,partial universe,no pick,no pick,JBMA,LODHA,capital used,2.0,-3187.54
+2026-03-25,1489,1422,75,True,partial universe,no pick,no pick,SAMMAANCAP,no pick,BLS,2.0,-21810.52
+2026-03-27,1490,1433,75,True,partial universe,AZAD,capital used,no pick,capital used,EMCURE,2.0,12827.5
+2026-03-30,1491,1435,75,True,partial universe,EIEL,capital used,no pick,capital used,SAIL,2.0,13611.92
+2026-04-01,1491,1417,75,True,partial universe,ZAGGLE,capital used,GRSE,capital used,capital used,2.0,-8143.49
+2026-04-02,1494,1416,75,True,partial universe,no pick,no pick,no pick,no pick,RPSGVENT,1.0,22536.04
+2026-04-06,1494,1424,75,True,partial universe,ADANIPOWER,capital used,no pick,capital used,RBLBANK,2.0,17672.93
+2026-04-07,1494,1395,75,True,partial universe,no pick,no pick,no pick,no pick,RPSGVENT,1.0,-19136.4
+2026-04-08,1494,1411,75,True,partial universe,no pick,no pick,no pick,no pick,TITAN no fill or signal,0.0,0.0
+2026-04-09,1494,1414,75,True,partial universe,KEC,capital used,MEESHO,capital used,capital used,2.0,40029.51
+2026-04-10,1493,1402,75,True,partial universe,no pick,no pick,no pick,no pick,POONAWALLA,1.0,-19969.47
+2026-04-13,1494,1412,75,True,partial universe,EIEL,capital used,no pick,capital used,EIEL,2.0,295.14
+2026-04-15,1493,1429,75,True,partial universe,RAILTEL,capital used,no pick,capital used,SIEMENS,2.0,-2360.77
+2026-04-16,1493,1436,75,True,partial universe,RAILTEL,capital used,GMDCLTD,capital used,capital used,2.0,77855.71
+2026-04-17,1493,1432,75,True,partial universe,no pick,GESHIP no fill or signal,no pick,no pick,ENGINERSIN,1.0,2031.52
+2026-04-20,1520,1431,75,True,partial universe,no pick,no pick,no pick,no pick,ZENTEC,1.0,-19319.2
+2026-04-21,1519,1430,75,True,partial universe,no pick,no pick,ZENTEC,no pick,MAHABANK,2.0,3690.29
+2026-04-22,1519,1422,75,True,partial universe,BEML,capital used,ITI,capital used,capital used,2.0,-6084.11
+2026-04-23,1519,1428,75,True,partial universe,no pick,no pick,DRREDDY,no pick,DRREDDY no fill or signal,1.0,2604.44
+2026-04-24,1519,1431,75,True,partial universe,ATULAUTO,capital used,no pick,capital used,COCHINSHIP no fill or signal,1.0,-12328.42
+2026-04-27,1520,1425,75,True,partial universe,TARIL,capital used,COHANCE no fill or signal,capital used,PAYTM no fill or signal,1.0,-10862.08
+2026-04-28,1519,1407,75,True,partial universe,no pick,M&MFIN,COHANCE no fill or signal,capital used,JINDALSAW,2.0,-5721.19
+2026-04-29,1519,1406,75,True,partial universe,no pick,no pick,BANDHANBNK,no pick,CROMPTON no fill or signal,1.0,13116.57
+2026-04-30,1519,1418,75,True,partial universe,no pick,no pick,no pick,no pick,MOTILALOFS,1.0,2256.26
+2026-05-04,1520,1431,75,True,partial universe,no pick,no pick,MEESHO no fill or signal,no pick,RRKABEL,1.0,60386.47
+2026-05-05,1519,1423,75,True,partial universe,AFCONS,capital used,no pick,capital used,CAMS,2.0,24864.85
+2026-05-06,1520,1428,75,True,partial universe,KEC,capital used,WOCKPHARMA,capital used,capital used,2.0,18249.81
+2026-05-07,1520,1435,75,True,partial universe,no pick,no pick,no pick,no pick,HDFCLIFE,1.0,2257.46
+2026-05-08,1521,1434,75,True,partial universe,no pick,no pick,MRPL,no pick,THERMAX,2.0,15831.73
+2026-05-11,1521,1423,75,True,partial universe,no pick,no pick,KALYANKJIL,no pick,BANKINDIA,2.0,-7193.44
+2026-05-12,1521,1438,75,True,partial universe,no pick,no pick,no pick,no pick,OIL no fill or signal,0.0,0.0
+2026-05-13,1521,1434,75,True,partial universe,no pick,AVANTIFEED,no pick,capital used,IIFL no fill or signal,1.0,-5747.01
+2026-05-14,1521,1430,75,True,partial universe,MTARTECH,capital used,KAYNES,capital used,capital used,2.0,5738.46
+2026-05-15,1521,1408,75,True,partial universe,no pick,no pick,no pick,no pick,UNITDSPR,1.0,2256.56
+2026-05-18,1521,1432,75,True,partial universe,no pick,no pick,AMBER,no pick,TECHM,2.0,46447.27
+2026-05-19,1521,1409,75,True,partial universe,no pick,no pick,JAINREC no fill or signal,no pick,GLAND,1.0,17823.86
+2026-05-20,1521,1391,75,True,partial universe,no pick,no pick,no pick,no pick,GPIL,1.0,63214.87
+2026-05-21,1520,1424,75,True,partial universe,no pick,no pick,TRITURBINE,PINELABS,capital used,2.0,-10938.27
+2026-05-22,1521,1403,75,True,partial universe,no pick,no pick,DIXON,no pick,SANSERA no fill or signal,1.0,-7247.87
+2026-05-25,1521,1425,75,True,partial universe,no pick,no pick,no pick,no pick,GAIL,1.0,-10221.74
+2026-05-26,1521,1435,75,True,partial universe,no pick,PINELABS no fill or signal,no pick,no pick,IGL,1.0,-17511.13
+2026-05-27,1521,1427,75,True,partial universe,KEC,capital used,ATGL no fill or signal,capital used,COALINDIA,2.0,-37.64
+2026-05-29,1521,1448,75,True,partial universe,HBLENGINE,capital used,no pick,capital used,GMRAIRPORT no fill or signal,1.0,23237.44
+2026-06-01,1521,1439,75,True,partial universe,no pick,no pick,SAREGAMA,VIKRAMSOLR,capital used,2.0,-20074.62
+2026-06-02,1522,1432,75,True,partial universe,no pick,no pick,no pick,no pick,NMDC no fill or signal,0.0,0.0
+2026-06-03,1522,1430,75,True,partial universe,no pick,no pick,CARTRADE,no pick,DMART,2.0,-7299.54
+2026-06-04,1522,1427,75,True,partial universe,no pick,no pick,no pick,no pick,JBMA,1.0,-8217.57
+2026-06-05,1522,1427,75,True,partial universe,no pick,no pick,no pick,no pick,ZEEL,1.0,-16714.85
+2026-06-08,1522,1434,75,True,partial universe,no pick,no pick,no pick,no pick,ZEEL no fill or signal,0.0,0.0
+2026-06-09,1522,1404,75,True,partial universe,no pick,no pick,no pick,GESHIP,BELRISE,2.0,2868.41
+2026-06-10,1523,1415,75,True,partial universe,AFCONS,capital used,no pick,capital used,CAPLIPOINT no fill or signal,1.0,23394.75
+2026-06-11,1523,1426,75,True,partial universe,no pick,no pick,no pick,no pick,CUPID,1.0,-8016.61
+2026-06-12,1524,1404,75,True,partial universe,no pick,no pick,no pick,GESHIP,INDIGO,2.0,7693.63
+2026-06-15,1527,1444,75,True,partial universe,no pick,no pick,no pick,GRMOVER,CHOLAFIN,2.0,10135.47
+2026-06-16,1527,1434,75,True,partial universe,no pick,no pick,no pick,MARSONS,SUZLON no fill or signal,1.0,-5178.66
+2026-06-17,1527,1435,75,True,partial universe,no pick,no pick,no pick,no pick,TRENT,1.0,32274.59
+2026-06-18,1527,1445,75,True,partial universe,MANINDS,capital used,no pick,capital used,UNITDSPR,2.0,16273.18
+2026-06-19,1527,1441,75,True,partial universe,WABAG,capital used,no pick,capital used,NIACL no fill or signal,1.0,-12917.48
+2026-06-22,1527,1444,75,True,partial universe,POWERMECH,capital used,no pick,capital used,FACT no fill or signal,1.0,16973.43
+2026-06-23,1527,1449,75,True,partial universe,no pick,GRMOVER,no pick,capital used,CIPLA no fill or signal,1.0,1785.08
+2026-06-24,1527,1424,75,True,partial universe,no pick,no pick,no pick,no pick,JSWINFRA,1.0,2256.99
+2026-06-25,1527,1438,75,True,partial universe,no pick,no pick,no pick,no pick,M&MFIN,1.0,28889.18
+2026-06-29,1527,1425,75,True,partial universe,ASHOKA,capital used,no pick,capital used,DRREDDY,2.0,-5394.27
+2026-06-30,1527,1418,75,True,partial universe,KEC,capital used,no pick,capital used,ZYDUSWELL,2.0,19801.02
+2026-07-01,1529,1435,75,True,partial universe,WABAG,capital used,no pick,capital used,GENUSPOWER,2.0,13168.16
+2026-07-02,1529,1434,75,True,partial universe,no pick,no pick,no pick,no pick,SONACOMS,1.0,26570.47
+2026-07-03,1530,1450,75,True,partial universe,HCLTECH,capital used,no pick,capital used,ZENSARTECH no fill or signal,1.0,-12925.92
+2026-07-06,1530,1460,75,True,partial universe,DIACABS,capital used,no pick,capital used,DIACABS no fill or signal,1.0,-1226.76
+2026-07-07,1530,1433,75,True,partial universe,RITES,capital used,HSCL,capital used,capital used,2.0,969.82
+2026-07-08,1531,1425,75,True,partial universe,no pick,no pick,no pick,no pick,KALYANKJIL,1.0,26729.99
+2026-07-09,1531,1425,75,True,partial universe,no pick,no pick,KALYANKJIL,no pick,JINDRILL no fill or signal,1.0,45339.97
+2026-07-10,1531,1421,75,True,partial universe,no pick,no pick,no pick,no pick,KALYANKJIL,1.0,2257.32
+2026-07-13,1532,1446,75,True,partial universe,no pick,no pick,no pick,no pick,LTF,1.0,-20156.54
+2026-07-14,1532,1433,75,True,partial universe,no pick,no pick,no pick,no pick,BIOCON,1.0,2256.75
+2026-07-15,1533,1424,75,True,partial universe,KEC,capital used,ATHERENERG,capital used,capital used,2.0,5720.44
+2026-07-16,1535,1422,75,True,partial universe,no pick,no pick,no pick,GVPIL,EMMVEE,2.0,-8994.0
+2026-07-17,1535,1428,75,True,partial universe,no pick,no pick,no pick,no pick,SONACOMS no fill or signal,0.0,0.0
+2026-07-20,1535,1434,75,True,partial universe,no pick,no pick,no pick,no pick,PREMIERENE,1.0,830.95
+2026-07-21,1536,1429,75,True,partial universe,no pick,AEROFLEX,CMPDI,capital used,capital used,2.0,-7450.25
+2026-07-22,1538,1444,75,True,partial universe,no pick,KIRLPNU,PGEL,capital used,capital used,2.0,4619.75
+2026-07-23,1538,1423,75,True,partial universe,no pick,no pick,no pick,no pick,HEGAM,1.0,24790.62
+2026-07-24,1539,1442,75,True,partial universe,no pick,no pick,no pick,no pick,SHADOWFAX,1.0,24174.09
+2026-07-27,1539,1422,75,True,partial universe,WELCORP,capital used,GANDHAR no fill or signal,capital used,RKFORGE,2.0,18893.36
+2026-07-28,1539,1424,75,True,partial universe,no pick,KIRLPNU no fill or signal,COFORGE,no pick,TFCILTD no fill or signal,1.0,6607.82
+2026-07-29,1539,1421,75,True,partial universe,RVNL,capital used,no pick,capital used,ASIANTILES,2.0,24262.32
+2026-07-30,1541,1431,75,True,partial universe,no pick,no pick,no pick,KIRLPNU,TDPOWERSYS,2.0,-6798.98
+2026-07-31,1541,1430,75,True,partial universe,ASTRAMICRO,capital used,ASIANTILES,capital used,capital used,2.0,20282.42
+2026-08-03,1541,1251,75,True,partial universe,no pick,no pick,RATNAVEER,no pick,APLAPOLLO,2.0,37766.65
+2026-08-04,1541,1251,75,True,partial universe,no pick,SPARC,no pick,capital used,JAINREC,2.0,122.51
+2026-08-05,1543,1252,75,True,partial universe,no pick,no pick,no pick,SKMEGGPROD,BOSCHLTD no fill or signal,1.0,11349.5
+2026-08-06,1545,1248,75,True,partial universe,no pick,no pick,no pick,SPARC no fill or signal,HAL no fill or signal,0.0,0.0
+2026-08-07,1545,1254,75,True,partial universe,no pick,no pick,ENRIN,no pick,FORTIS no fill or signal,1.0,-12739.23
+2026-08-10,1545,1272,75,True,partial universe,no pick,no pick,no pick,GREAVESCOT,DELHIVERY,2.0,11854.62
+2026-08-11,1545,1263,75,True,partial universe,ZENTEC,capital used,no pick,capital used,SAPPHIRE no fill or signal,1.0,-12424.26
+2026-08-12,1546,1257,75,True,partial universe,no pick,no pick,no pick,GREAVESCOT,TDPOWERSYS,2.0,-1233.41
+2026-08-13,1546,1257,75,True,partial universe,no pick,GREAVESCOT,no pick,capital used,AZAD,2.0,-3982.55
+2026-08-14,1549,1245,75,True,partial universe,no pick,GREAVESCOT,no pick,capital used,ADANIENSOL,2.0,4230.88
+2026-08-17,1561,1257,75,True,partial universe,no pick,GREAVESCOT no fill or signal,no pick,no pick,MANORAMA,1.0,2099.12
+2026-08-18,1561,1260,75,True,partial universe,no pick,RATEGAIN,no pick,capital used,TIINDIA,2.0,11858.92
+2026-08-19,1563,1269,75,True,partial universe,PRSMJOHNSN,capital used,no pick,capital used,KTKBANK,2.0,-6494.22
+2026-08-20,1563,1264,75,True,partial universe,no pick,no pick,no pick,KERNEX no fill or signal,EMMVEE,1.0,-18938.89
+2026-08-21,1563,1258,75,True,partial universe,WELCORP,capital used,WELCORP,capital used,capital used,2.0,5956.93
+2026-08-24,1565,1272,75,True,partial universe,no pick,no pick,no pick,no pick,VMM,1.0,-7720.51
+2026-08-25,1567,1254,75,True,partial universe,no pick,RICOAUTO,no pick,capital used,AUBANK no fill or signal,1.0,2061.02
+2026-08-26,1568,1265,75,True,partial universe,no pick,no pick,no pick,no pick,IOLCP,1.0,8306.65
+2026-08-27,1568,1250,75,True,partial universe,no pick,no pick,no pick,GREAVESCOT,ADANIPOWER,2.0,15908.45
+2026-08-28,1569,1262,75,True,partial universe,TEJASNET,capital used,IFCI,capital used,capital used,2.0,6227.37
+2026-08-31,1570,1277,75,True,partial universe,TARIL,capital used,ZEEL,capital used,capital used,2.0,40601.09
+2026-09-01,1573,1268,75,True,partial universe,no pick,KERNEX,HAPPSTMNDS,capital used,capital used,2.0,37824.5
+2026-09-02,1573,1288,75,True,partial universe,no pick,no pick,no pick,no pick,COALINDIA no fill or signal,0.0,0.0
+2026-09-03,1574,1282,75,True,partial universe,no pick,no pick,no pick,ASHAPURMIN,ANTELOPUS,2.0,-1171.08
+2026-09-04,1574,1282,75,True,partial universe,no pick,no pick,KERNEX,no pick,PAISALO,2.0,-670.9
+2026-09-07,1575,1292,75,True,partial universe,RVNL,capital used,no pick,capital used,WOCKPHARMA,2.0,7967.3
+2026-09-08,1577,1280,75,True,partial universe,GVT&D,capital used,no pick,capital used,GVT&D,2.0,-11841.21
+2026-09-09,1577,1288,75,True,partial universe,no pick,no pick,ADANIENT,no pick,GRAPHITE,2.0,7464.12
+2026-09-10,1577,1281,75,True,partial universe,no pick,no pick,no pick,KERNEX,TEGA,2.0,-4263.49
+2026-09-11,1577,1289,75,True,partial universe,no pick,no pick,MANINDS no fill or signal,no pick,MANINDS,1.0,-14384.43
+2026-09-15,1578,1305,75,True,partial universe,KEC,capital used,SOLARINDS,capital used,capital used,2.0,38714.58
+2026-09-16,1581,1279,75,True,partial universe,no pick,no pick,AVALON,no pick,PATANJALI no fill or signal,1.0,-9819.03
+2026-09-17,1587,1265,75,True,partial universe,no pick,ZEEL,SYRMA,capital used,capital used,2.0,382.53
+2026-09-18,1588,1264,75,True,partial universe,no pick,no pick,no pick,no pick,SHAREINDIA,1.0,-17618.68
+2026-09-21,1589,1291,75,True,partial universe,no pick,ZEEL no fill or signal,no pick,no pick,TEGA,1.0,63184.33
+2026-09-22,1589,1300,75,True,partial universe,WAAREEENER,capital used,no pick,capital used,KPIGREEN no fill or signal,1.0,7420.01
+2026-09-23,1591,1299,75,True,partial universe,no pick,no pick,no pick,no pick,360ONE,1.0,-5400.03
+2026-09-24,1591,1302,75,True,partial universe,no pick,no pick,POLICYBZR no fill or signal,no pick,ICICILIFE,1.0,2257.3
+2026-09-25,1591,1296,75,True,partial universe,no pick,ZEEL no fill or signal,no pick,no pick,CASTROLIND,1.0,13153.97
+2026-09-28,1591,1306,75,True,partial universe,no pick,no pick,no pick,no pick,ZYDUSLIFE,1.0,-14899.64
+2026-09-29,1592,1310,75,True,partial universe,ELLEN,capital used,no pick,capital used,AZAD,2.0,29586.27
+2026-09-30,1597,1298,75,True,partial universe,no pick,POLICYBZR,APOLLOHOSP,capital used,capital used,2.0,21975.97
+2026-10-01,1599,1330,75,True,partial universe,no pick,no pick,no pick,no pick,KOTAKBANK,1.0,-19825.15
+2026-10-05,1602,1309,75,True,partial universe,TARIL,capital used,no pick,capital used,LGEINDIA,2.0,-21882.23
+2026-10-06,1604,1307,75,True,partial universe,no pick,no pick,no pick,no pick,TRENT,1.0,10038.89
+2026-10-07,1604,1313,75,True,partial universe,no pick,no pick,no pick,no pick,ADANIGREEN,1.0,-19956.14
+2026-10-08,1604,1337,75,True,partial universe,no pick,IFCI,no pick,capital used,LICHSGFIN,2.0,-15285.59
+2026-10-09,1604,1312,75,True,partial universe,NCC,capital used,no pick,capital used,TCS,2.0,-9389.81
+2026-10-12,1605,1316,75,True,partial universe,KEC,capital used,no pick,capital used,DELHIVERY,2.0,9068.01
+2026-10-13,1604,1287,75,True,partial universe,IRCON,capital used,no pick,capital used,HCLTECH,2.0,32474.42
+2026-10-14,1604,1309,75,True,partial universe,no pick,POLICYBZR,IDBI,capital used,capital used,2.0,-25334.58
+2026-10-15,1604,1322,75,True,partial universe,no pick,no pick,no pick,no pick,TECHM,1.0,2256.74
+2026-10-16,1604,1282,75,True,partial universe,no pick,no pick,no pick,no pick,TECHM,1.0,10081.75
+2026-10-19,1605,1321,75,True,partial universe,no pick,no pick,no pick,INOXGREEN,CGCL,2.0,5410.16
+2026-10-21,1606,1331,75,True,partial universe,no pick,no pick,no pick,POLICYBZR,PIRAMALFIN,2.0,10880.62
+2026-10-22,1607,1330,75,True,partial universe,no pick,no pick,no pick,no pick,INDIACEM,1.0,63219.33
+2026-10-23,1611,1336,75,True,partial universe,no pick,no pick,SHANTIGOLD,SONATSOFTW,capital used,2.0,13289.07
+2026-10-26,1611,1327,75,True,partial universe,KEC,capital used,no pick,capital used,DRREDDY,2.0,33323.42
+2026-10-27,1613,1313,75,True,partial universe,WABAG,capital used,MANKIND,capital used,capital used,2.0,-5406.22
+2026-10-28,1615,1294,75,True,partial universe,no pick,no pick,no pick,no pick,EXIDEIND,1.0,2257.2
+2026-10-29,1616,1306,75,True,partial universe,TITAGARH,capital used,no pick,capital used,TATACAP,2.0,41717.86
+2026-10-30,1615,1310,75,True,partial universe,no pick,no pick,no pick,no pick,LAURUSLABS,1.0,13621.19
+2026-11-02,1617,1315,75,True,partial universe,no pick,no pick,DIXON,no pick,DELHIVERY,2.0,20544.41
+2026-11-03,1619,1312,75,True,partial universe,GRSE,capital used,no pick,capital used,MARICO,2.0,-8199.03
+2026-11-04,1620,1320,75,True,partial universe,BHEL,capital used,no pick,capital used,EBGNG,2.0,-16976.84
+2026-11-05,1622,1339,75,True,partial universe,no pick,no pick,no pick,no pick,ASHOKLEY,1.0,-4457.37
+2026-11-06,1622,1331,75,True,partial universe,no pick,no pick,CGPOWER,no pick,V2RETAIL,2.0,-13564.85
+2026-11-09,1622,1313,75,True,partial universe,no pick,no pick,no pick,no pick,ASTERDM,1.0,-19964.55
+2026-11-11,1623,1348,75,True,partial universe,no pick,no pick,no pick,no pick,COCHINSHIP no fill or signal,0.0,0.0
+2026-11-12,1623,1338,75,True,partial universe,no pick,RAIN,no pick,capital used,KALYANKJIL,2.0,-15842.93
+2026-11-13,1623,1329,75,True,partial universe,no pick,no pick,no pick,no pick,OIL,1.0,-678.32
+2026-11-16,1623,1328,75,True,partial universe,no pick,no pick,no pick,no pick,MAXHEALTH no fill or signal,0.0,0.0
+2026-11-17,1623,1333,75,True,partial universe,no pick,CREDITACC,no pick,capital used,DEEPAKFERT,2.0,8192.36
+2026-11-18,1623,1338,75,True,partial universe,ASHOKA,capital used,V2RETAIL,capital used,capital used,2.0,-829.08
+2026-11-19,1623,1335,75,True,partial universe,no pick,SHANTIGOLD,no pick,capital used,IREDA,2.0,33668.01
+2026-11-20,1623,1344,75,True,partial universe,DIACABS,capital used,no pick,capital used,TATATECH no fill or signal,1.0,6134.18
+2026-11-23,1623,1320,75,True,partial universe,ASHOKA,capital used,APLAPOLLO,capital used,capital used,2.0,12590.44
+2026-11-25,1623,1339,75,True,partial universe,no pick,no pick,SGMART no fill or signal,no pick,HDFCLIFE no fill or signal,0.0,0.0
+2026-11-26,1624,1310,75,True,partial universe,no pick,no pick,no pick,no pick,HUBTOWN,1.0,-12405.71
+2026-11-27,1625,1315,75,True,partial universe,no pick,ALIVUS,no pick,capital used,HAL,2.0,-13179.32
+2026-11-30,1625,1332,75,True,partial universe,KEC,capital used,no pick,capital used,ITCHOTELS,2.0,6714.41
+2026-12-01,1625,1326,75,True,partial universe,no pick,no pick,MTARTECH,ALIVUS,capital used,2.0,11551.79
+2026-12-02,1625,1322,75,True,partial universe,MANINDS,capital used,no pick,capital used,HEGAM,2.0,28509.99
+2026-12-03,1626,1315,75,True,partial universe,SHAKTIPUMP,capital used,no pick,capital used,UNOMINDA,2.0,-25003.62
+2026-12-04,1626,1311,75,True,partial universe,no pick,no pick,no pick,no pick,PARAS no fill or signal,0.0,0.0
+2026-12-07,1626,1531,75,True,partial universe,no pick,no pick,no pick,CREDITACC,HSCL,2.0,-8763.43
+2026-12-08,1626,1543,75,True,partial universe,no pick,no pick,FORCEMOT,no pick,BHARATFORG no fill or signal,1.0,-13114.41
+2026-12-09,1627,1541,75,True,partial universe,no pick,no pick,no pick,no pick,DHOOTTRANS,1.0,-7405.79
+2026-12-10,1628,1537,75,True,partial universe,no pick,SHRINGARMS,no pick,capital used,CARTRADE,2.0,-13696.58
+2026-12-11,1630,1533,75,True,partial universe,no pick,no pick,TFCILTD,no pick,JSWENERGY,2.0,9907.02
+2026-12-14,1632,1546,75,True,partial universe,PARASHLTH,capital used,no pick,capital used,PATANJALI no fill or signal,1.0,-11959.68
+2026-12-15,1634,1540,75,True,partial universe,no pick,no pick,no pick,IIFL,MPHASIS,2.0,6229.72
+2026-12-16,1636,1540,75,True,partial universe,no pick,no pick,MAHABANK,no pick,CONCOR no fill or signal,1.0,2311.78
+2026-12-17,1638,1522,75,True,partial universe,no pick,KARURVYSYA,no pick,capital used,MRPL,2.0,-8284.26
+2026-12-18,1640,1535,75,True,partial universe,no pick,no pick,no pick,ADANIGREEN,BSE,2.0,10920.67
+2026-12-21,1640,1543,75,True,partial universe,DIACABS,capital used,VIKRAMSOLR,capital used,capital used,2.0,7538.92
+2026-12-22,1640,1565,75,True,partial universe,ZAGGLE,capital used,SHUKRAMED,capital used,capital used,2.0,-8203.83
+2026-12-23,1642,1522,75,True,partial universe,SHALPAINTS,capital used,no pick,capital used,PHOENIXLTD,2.0,-14518.9
+2026-12-24,568,0,36,True,truncated session,,,,,,,

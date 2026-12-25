@@ -1,0 +1,7 @@
+{
+  "order_fade": "risk_lock",
+  "drift_short": "base",
+  "noise_breakout": "limit0",
+  "drift_late": "base",
+  "momentum_long": "risk_lock"
+}

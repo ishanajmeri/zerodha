@@ -59,6 +59,8 @@ class NoiseBreakout(Strategy):
         "giveback_pct": 30.0,
         # None = no check; e.g. 10: no entry if the previous session's high was 10% or more above its low
         "skip_prev_range_pct": None,
+        # Average range over the three prior sessions, as a percentage of close.
+        "max_range3_pct": None,
     }
 
     def on_bar(self, bar, state):
@@ -80,6 +82,10 @@ class NoiseBreakout(Strategy):
         prev_high, prev_low = getattr(bar, "prev_high", None), getattr(bar, "prev_low", None)
         if p["skip_prev_range_pct"] is not None and not is_missing(prev_high, prev_low) and prev_low > 0 and \
                 (prev_high / prev_low - 1) * 100 >= p["skip_prev_range_pct"]:
+            return None
+        recent_range = getattr(bar, "range3_pct", None)
+        if p["max_range3_pct"] is not None and (
+                is_missing(recent_range) or recent_range > p["max_range3_pct"]):
             return None
         k = p["stop_pct"] / 100
         stop = bar.close * (1 - k) if side == 1 else bar.close * (1 + k)

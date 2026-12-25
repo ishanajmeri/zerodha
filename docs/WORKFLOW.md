@@ -123,6 +123,9 @@ Short the one that does this most.
 
 **Rank:** biggest average drift down → #1.
 
+Skip the top pick if the first candle closed more than 0.30% above its open.
+The drift allocation remains available for later strategies. This check applies only to drift_short.
+
 **Entry:** **limit sell** at the first candle's close. Valid only for the next 5 minutes.
 If price doesn't reach it, no trade.
 
@@ -183,7 +186,8 @@ When a stock breaks far outside it, the move often continues.
 - Yesterday's high was less than 10% above yesterday's low (after a wilder day than that, no trade)
 
 **Rank:** furthest beyond the band → #1.
-About 2 days in 3, no stock passes and it sits out.
+Skip the top pick if its average daily range over the previous three sessions exceeds 5%
+or the history is missing. Each day's range is (high − low) divided by that day's close.
 
 **Entry:** at market, just after 09:45.
 
@@ -218,13 +222,14 @@ About 2 days in 3, no stock passes and it sits out.
 
 **Rank:** highest relative volume → #1.
 
-**Entry:** at market, just after 10:45.
+**Entry:** At 10:45 place a limit buy at the close of the 10:40 candle.
+The order expires at 10:50 if it hasn't filled.
 
-**Stop:** 1.5% below entry.
+**Stop:** 1.5% below the signal candle's close.
 
 **Exits (whichever first):**
 1. Stop hit
-2. **Target**: 5% above entry
+2. **Target**: 5/1.5 times the distance between fill and stop, about 5% above entry for a fill at the limit
 3. **Breakeven lock**: once a candle closes 0.8% in profit, move the stop to 0.25% profit
 4. **Giveback lock**: once a candle closes 3% in profit, keep at least 65% of the best gain
 5. **15:15** → close
